@@ -1,0 +1,11 @@
+# The request portal of Axis (https://github.com/averagenative/axis), and only
+# the portal: a requester logs in there and sees nothing else of Axis. The
+# portal's token stays on the server; this app never has it.
+app:
+  name: Axis Requests
+  id: org.libreios.axis-portal
+  version: 0.1.0
+  icon: icon.png
+mode: server
+server:
+  prompt: Enter the address of your Axis request portal, such as https://requests.example.com

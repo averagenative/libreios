@@ -1,0 +1,17 @@
+--- a/meson.build
++++ b/meson.build
+@@ -434,3 +434,14 @@
+   c_args: c_args,
+   install: cli_opt,
+ )
++
++# For programs outside this Meson build: the headers and pkg-config files.
++install_subdir('include/openssl', install_dir: get_option('includedir'))
++install_subdir(
++  'generated-config/archs' / arch_subdir / asm / 'include/openssl',
++  install_dir: get_option('includedir'),
++)
++pkg = import('pkgconfig')
++pkg.generate(libcrypto_lib, name: 'OpenSSL-libcrypto', filebase: 'libcrypto', description: 'OpenSSL cryptography library')
++pkg.generate(libssl_lib, name: 'OpenSSL-libssl', filebase: 'libssl', description: 'TLS library', requires: 'libcrypto')
++pkg.generate(name: 'OpenSSL', filebase: 'openssl', description: 'TLS and cryptography library', requires: ['libssl', 'libcrypto'])

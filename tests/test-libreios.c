@@ -1,0 +1,106 @@
+/* libreios - C programs on GLib as iOS apps
+ * Copyright (C) 2026 Ben Doty
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+#include "li-build.h"
+
+#include <string.h>
+
+#define APP "app: {name: 'A & B', id: org.example.app, version: 1.2.3}\n"
+#define LOCAL APP "mode: local\nbuild: {system: make, target: out/app}\nweb: {port: 8470, args: ['{port}', '<x>']}\n"
+
+static LiConfig *
+load(
+	const gchar	*text,
+	GError		**error
+)
+{
+	return li_config_load_from_data(text, strlen(text), "/base", error);
+}
+
+static void
+test_local(void)
+{
+	GError *error = NULL;
+	LiConfig *config = load(LOCAL "assets: [data]\n", &error);
+
+	g_assert_no_error(error);
+	g_assert_cmpuint(config->port, ==, 8470);
+	g_assert_cmpstr(config->target, ==, "out/app");
+	g_assert_cmpstr(g_ptr_array_index(config->assets, 0), ==, "/base/data");
+	g_assert_cmpstr(config->path, ==, "/");
+	li_config_free(config);
+}
+
+static void
+test_refused(void)
+{
+	static const struct {
+		const gchar *text;
+		const gchar *message;
+	} cases[] = {
+		{ APP "mode: local\n", "build needs" },
+		{ LOCAL "colour: red\n", "unknown key: colour" },
+		{ LOCAL "server: {address: 'https://x.org'}\n", "only for mode: server" },
+		{ APP "mode: server\nserver: {address: 'http://x.org'}\n", "https://" },
+		{ APP "mode: server\nweb: {port: 8000}\n", "has no program" },
+		{ APP "mode: other\n", "local or server" },
+		{ APP "mode: local\nbuild: {system: make, target: ../x}\nweb: {port: 8000}\n", "path in the build" },
+		{ APP "mode: local\nbuild: {system: make, target: x}\nweb: {port: 80}\n", "1024" },
+		{ APP "mode: server\nsigning: {identity: me}\n", "identity and profile" },
+		{ "app: {name: A, id: 'a b.c', version: 1.0.0}\nmode: server\n", "app.id" },
+		{ "app: {name: A, id: a.b, version: '1'}\nmode: server\n", "app.version" },
+		{ "", "no keys" }
+	};
+	guint i;
+
+	for (i = 0; i < G_N_ELEMENTS(cases); i++) {
+		GError *error = NULL;
+
+		g_assert_null(load(cases[i].text, &error));
+		g_assert_error(error, LI_CONFIG_ERROR, LI_CONFIG_ERROR_INVALID);
+		if (strstr(error->message, cases[i].message) == NULL)
+			g_error("case %u: \"%s\" has no \"%s\"", i, error->message, cases[i].message);
+		g_error_free(error);
+	}
+}
+
+static void
+test_plists(void)
+{
+	LiConfig *local = load(LOCAL, NULL);
+	LiConfig *server = load(APP "mode: server\nserver: {address: 'https://x.org'}\n", NULL);
+	gchar *text = li_info_plist(local, "iphonesimulator-x86_64");
+
+	g_assert_nonnull(strstr(text, "A &amp; B"));
+	g_assert_nonnull(strstr(text, "NSAllowsLocalNetworking"));
+	g_assert_nonnull(strstr(text, "iPhoneSimulator"));
+	g_free(text);
+	text = li_settings_plist(local);
+	g_assert_nonnull(strstr(text, "<string>&lt;x&gt;</string>"));
+	g_free(text);
+	/* an app of a server never allows plain http */
+	text = li_info_plist(server, "iphoneos-arm64");
+	g_assert_null(strstr(text, "NSAppTransportSecurity"));
+	g_free(text);
+	text = li_settings_plist(server);
+	g_assert_nonnull(strstr(text, "https://x.org"));
+	g_assert_null(strstr(text, "port"));
+	g_free(text);
+	li_config_free(server);
+	li_config_free(local);
+}
+
+int
+main(
+	int	argc,
+	char	**argv
+)
+{
+	g_test_init(&argc, &argv, NULL);
+	g_test_add_func("/config/local", test_local);
+	g_test_add_func("/config/refused", test_refused);
+	g_test_add_func("/plists", test_plists);
+	return g_test_run();
+}

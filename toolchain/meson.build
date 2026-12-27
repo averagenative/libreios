@@ -1,0 +1,55 @@
+# libreios - C programs on GLib as iOS apps
+# Copyright (C) 2026 Ben Doty
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The toolchain superproject, from libredroid's. Each library is built from
+# its pinned wrap, as a static library: an iOS app then has one program
+# and no library to embed and sign.
+
+project('libreios-toolchain', 'c',
+  version: '0.1.0',
+  license: 'AGPL-3.0-or-later',
+  meson_version: '>= 1.9',
+  default_options: [
+    'default_library=static',
+    'buildtype=release',
+  ],
+)
+
+toolchain_deps = ['glib-2.0', 'gio-2.0', 'gio-unix-2.0', 'gmodule-2.0', 'yaml-0.1', 'json-glib-1.0']
+if meson.is_cross_build()
+  toolchain_deps += [
+    'openssl',
+    'sqlite3',
+    'libxml-2.0',
+    'libsoup-3.0',
+    'gioopenssl',
+    'sqlcipher',
+    'libcmark',
+    'libqrencode',
+    'libsecret-1',
+  ]
+endif
+
+foreach name : toolchain_deps
+  dependency(name)
+endforeach
+
+if meson.is_cross_build()
+  import('pkgconfig').generate(
+    name: 'gioopenssl',
+    description: 'The TLS backend of GIO, as a static library',
+    version: dependency('gioopenssl').version(),
+    requires: ['gio-2.0', 'libssl', 'libcrypto'],
+    libraries: ['-L${libdir}/gio/modules', '-lgioopenssl'],
+  )
+  # what a C program includes to use it
+  install_headers('../shell/c/libreios-tls.h', subdir: 'libreios')
+  import('pkgconfig').generate(
+    name: 'libreios-tls',
+    description: 'TLS for GIO in an iOS app',
+    version: meson.project_version(),
+    subdirs: 'libreios',
+    requires: ['gioopenssl'],
+  )
+endif

@@ -1,0 +1,13 @@
+# A C program with a main() that serves a page; nothing in it is of iOS.
+app:
+  name: Hello C
+  id: org.libreios.hello
+  version: 0.1.0
+  background: "#0E100D"
+mode: local
+build:
+  system: make
+  target: build/hello
+web:
+  port: 8471
+  args: ['{port}']

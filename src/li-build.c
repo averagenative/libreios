@@ -1,0 +1,594 @@
+/* libreios - C programs on GLib as iOS apps
+ * Copyright (C) 2026 Ben Doty
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+/* li-build.c - make the .app of a libreios.yaml
+ *
+ * The program becomes Frameworks/Program.framework: a Mach-O library with
+ * an exported main(), which the shell opens. All libraries of the toolchain
+ * are static, so the program has everything inside. No Xcode project.
+ */
+
+#include "li-build.h"
+
+#include <glib/gstdio.h>
+#include <string.h>
+
+#define MIN_IOS "16.0"
+
+typedef struct {
+	const gchar *target;
+	const gchar *sdk;
+	const gchar *triple;
+	const gchar *platform;
+	const gchar *cargo;
+} Target;
+
+static const Target targets[] = {
+	{ "iphoneos-arm64", "iphoneos", "arm64-apple-ios" MIN_IOS, "iPhoneOS", "aarch64-apple-ios" },
+	{ "iphonesimulator-x86_64", "iphonesimulator", "x86_64-apple-ios" MIN_IOS "-simulator",
+	  "iPhoneSimulator", "x86_64-apple-ios" },
+	{ "iphonesimulator-arm64", "iphonesimulator", "arm64-apple-ios" MIN_IOS "-simulator",
+	  "iPhoneSimulator", "aarch64-apple-ios-sim" }
+};
+
+static const Target *
+find_target(const gchar *name)
+{
+	guint i;
+
+	for (i = 0; i < G_N_ELEMENTS(targets); i++)
+		if (g_str_equal(targets[i].target, name))
+			return &targets[i];
+	return NULL;
+}
+
+const gchar *
+li_target_sdk(const gchar *target)
+{
+	const Target *found = find_target(target);
+
+	return found != NULL ? found->sdk : NULL;
+}
+
+const gchar *
+li_target_triple(const gchar *target)
+{
+	const Target *found = find_target(target);
+
+	return found != NULL ? found->triple : NULL;
+}
+
+static gboolean
+run_argv(
+	const gchar	*dir,
+	gchar		**env,
+	gchar		**argv,
+	gchar		**output,
+	GError		**error
+)
+{
+	gint status;
+
+	if (!g_spawn_sync(dir, argv, env, G_SPAWN_SEARCH_PATH, NULL, NULL, output, NULL, &status, error))
+		return FALSE;
+	if (!g_spawn_check_wait_status(status, error)) {
+		g_prefix_error(error, "%s: ", argv[0]);
+		return FALSE;
+	}
+	return TRUE;
+}
+
+gboolean
+li_run(
+	const gchar	*dir,
+	gchar		**env,
+	GError		**error,
+	const gchar	*program,
+	...
+)
+{
+	GPtrArray *argv = g_ptr_array_new();
+	const gchar *arg;
+	va_list args;
+	gboolean ok;
+
+	g_ptr_array_add(argv, (gpointer)program);
+	va_start(args, program);
+	while ((arg = va_arg(args, const gchar *)) != NULL)
+		g_ptr_array_add(argv, (gpointer)arg);
+	va_end(args);
+	g_ptr_array_add(argv, NULL);
+	ok = run_argv(dir, env, (gchar **)argv->pdata, NULL, error);
+	g_ptr_array_unref(argv);
+	return ok;
+}
+
+static void
+plist_string(
+	GString		*text,
+	const gchar	*key,
+	const gchar	*value
+)
+{
+	gchar *line = g_markup_printf_escaped("\t<key>%s</key><string>%s</string>\n", key, value);
+
+	g_string_append(text, line);
+	g_free(line);
+}
+
+static GString *
+plist_new(void)
+{
+	return g_string_new("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+		"<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" "
+		"\"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict>\n");
+}
+
+static gchar *
+plist_end(GString *text)
+{
+	g_string_append(text, "</dict></plist>\n");
+	return g_string_free(text, FALSE);
+}
+
+gchar *
+li_info_plist(
+	const LiConfig	*config,
+	const gchar	*target
+)
+{
+	const Target *found = find_target(target);
+	GString *text = plist_new();
+
+	plist_string(text, "CFBundleDevelopmentRegion", "en");
+	plist_string(text, "CFBundleDisplayName", config->name);
+	plist_string(text, "CFBundleExecutable", "App");
+	plist_string(text, "CFBundleIdentifier", config->id);
+	plist_string(text, "CFBundleInfoDictionaryVersion", "6.0");
+	plist_string(text, "CFBundleName", config->name);
+	plist_string(text, "CFBundlePackageType", "APPL");
+	plist_string(text, "CFBundleShortVersionString", config->version);
+	plist_string(text, "CFBundleVersion", config->version);
+	plist_string(text, "MinimumOSVersion", MIN_IOS);
+	g_string_append_printf(text, "\t<key>CFBundleSupportedPlatforms</key><array><string>%s</string></array>\n",
+		found->platform);
+	g_string_append(text,
+		"\t<key>LSRequiresIPhoneOS</key><true/>\n"
+		"\t<key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>\n"
+		"\t<key>UILaunchScreen</key><dict/>\n"
+		"\t<key>UISupportedInterfaceOrientations</key><array>"
+		"<string>UIInterfaceOrientationPortrait</string>"
+		"<string>UIInterfaceOrientationPortraitUpsideDown</string>"
+		"<string>UIInterfaceOrientationLandscapeLeft</string>"
+		"<string>UIInterfaceOrientationLandscapeRight</string></array>\n");
+	/* plain http only to this device, and only when the program is in the app */
+	if (config->mode == LI_MODE_LOCAL)
+		g_string_append(text, "\t<key>NSAppTransportSecurity</key><dict>"
+			"<key>NSAllowsLocalNetworking</key><true/>"
+			"<key>NSExceptionDomains</key><dict><key>localhost</key><dict>"
+			"<key>NSIncludesSubdomains</key><true/>"
+			"<key>NSExceptionAllowsInsecureHTTPLoads</key><true/></dict></dict></dict>\n");
+	return plist_end(text);
+}
+
+gchar *
+li_settings_plist(const LiConfig *config)
+{
+	GString *text = plist_new();
+	guint i;
+
+	plist_string(text, "name", config->name);
+	plist_string(text, "mode", config->mode == LI_MODE_SERVER ? "server" : "local");
+	plist_string(text, "path", config->path);
+	if (config->address != NULL)
+		plist_string(text, "address", config->address);
+	if (config->prompt != NULL)
+		plist_string(text, "prompt", config->prompt);
+	if (config->background != NULL)
+		plist_string(text, "background", config->background);
+	if (config->open_printed)
+		plist_string(text, "open", "printed");
+	if (config->mode == LI_MODE_LOCAL) {
+		g_string_append_printf(text, "\t<key>port</key><integer>%u</integer>\n\t<key>args</key><array>", config->port);
+		for (i = 0; i < config->args->len; i++) {
+			gchar *item = g_markup_printf_escaped("<string>%s</string>",
+				(const gchar *)g_ptr_array_index(config->args, i));
+			g_string_append(text, item);
+			g_free(item);
+		}
+		g_string_append(text, "</array>\n");
+	}
+	return plist_end(text);
+}
+
+static gboolean
+write_file(
+	const gchar	*dir,
+	const gchar	*name,
+	gchar		*text,
+	GError		**error
+)
+{
+	gchar *path = g_build_filename(dir, name, NULL);
+	gboolean ok = g_file_set_contents(path, text, -1, error);
+
+	g_free(path);
+	g_free(text);
+	return ok;
+}
+
+/* The files that git tracks, submodules too: a build of the same tree for
+ * this Mac never mixes its objects with those for iOS. */
+static gboolean
+copy_source(
+	const LiPaths	*paths,
+	const gchar	*copy,
+	GError		**error
+)
+{
+	const gchar *script =
+		"set -e; list=$(mktemp); trap 'rm -f \"$list\"' EXIT\n"
+		"git ls-files -z --recurse-submodules >\"$list\"\n"
+		"test -s \"$list\" || { echo 'libreios: git tracks no file here' >&2; exit 1; }\n"
+		"rsync -a --from0 --files-from=\"$list\" ./ \"$1/\"";
+
+	g_mkdir_with_parents(copy, 0755);
+	return li_run(paths->source, NULL, error, "/bin/bash", "-c", script, "copy", copy, NULL);
+}
+
+/* The compiler of a Make project: it links each program as a library. */
+static gboolean
+write_compiler(
+	const gchar	*path,
+	const Target	*target,
+	GError		**error
+)
+{
+	gchar *text = g_strdup_printf(
+		"#!/bin/bash\n"
+		"# written by libreios build\n"
+		"link=1\n"
+		"for arg in \"$@\"; do\n"
+		"\tcase $arg in -c|-S|-E|-M|-MM|-fsyntax-only|-shared|-dynamiclib|--version|-v|-print-*) link=0 ;; esac\n"
+		"done\n"
+		"extra=()\n"
+		"((link)) && extra=(-dynamiclib -install_name @rpath/Program.framework/Program)\n"
+		"exec /usr/bin/xcrun --sdk %s clang -target %s \"$@\" ${extra[@]+\"${extra[@]}\"}\n",
+		target->sdk, target->triple);
+	gboolean ok = g_file_set_contents(path, text, -1, error) && g_chmod(path, 0755) == 0;
+
+	g_free(text);
+	return ok;
+}
+
+/* The libraries are static: a program needs the libraries of each one too. */
+static gboolean
+write_pkg_config(
+	const gchar	*dir,
+	GError		**error
+)
+{
+	gchar *real = g_find_program_in_path("pkg-config");
+	gchar *path = g_build_filename(dir, "pkg-config", NULL);
+	gchar *text = g_strdup_printf("#!/bin/sh\nexec '%s' --static \"$@\"\n",
+		real != NULL ? real : "/usr/local/bin/pkg-config");
+	gboolean ok;
+
+	g_mkdir_with_parents(dir, 0755);
+	ok = g_file_set_contents(path, text, -1, error) && g_chmod(path, 0755) == 0;
+	g_free(text);
+	g_free(path);
+	g_free(real);
+	return ok;
+}
+
+static gchar *
+build_make(
+	const LiConfig	*config,
+	const LiPaths	*paths,
+	const Target	*target,
+	GError		**error
+)
+{
+	gchar *copy = g_build_filename(paths->work, "src", NULL);
+	gchar *compiler = g_build_filename(paths->work, "libreios-cc", NULL);
+	gchar *prefix = g_build_filename(paths->home, "prefix", target->target, NULL);
+	gchar *libdir = g_strdup_printf("%s/lib/pkgconfig:%s/share/pkgconfig", prefix, prefix);
+	gchar *host = g_build_filename(paths->home, "prefix", "host", "bin", NULL);
+	gchar *tools = g_build_filename(paths->work, "bin", NULL);
+	gchar *path = g_strdup_printf("%s:%s:%s/.cargo/bin:%s", tools, host, g_get_home_dir(), g_getenv("PATH"));
+	gchar **env = g_get_environ();
+	GPtrArray *argv = g_ptr_array_new_with_free_func(g_free);
+	gchar *make = g_find_program_in_path("gmake");
+	gchar *program = NULL;
+	guint i;
+
+	env = g_environ_setenv(env, "PATH", path, TRUE);
+	env = g_environ_setenv(env, "PKG_CONFIG_LIBDIR", libdir, TRUE);
+	env = g_environ_unsetenv(env, "PKG_CONFIG_PATH");
+	env = g_environ_setenv(env, "CARGO_BUILD_TARGET", target->cargo, TRUE);
+	env = g_environ_setenv(env, "IPHONEOS_DEPLOYMENT_TARGET", MIN_IOS, TRUE);
+
+	g_ptr_array_add(argv, make != NULL ? make : g_strdup("make"));
+	g_ptr_array_add(argv, g_strdup_printf("-j%u", g_get_num_processors()));
+	g_ptr_array_add(argv, g_strdup_printf("CC=%s", compiler));
+	g_ptr_array_add(argv, g_strdup("AR=ar"));
+	g_ptr_array_add(argv, g_strdup("IOS=1"));
+	for (i = 0; i < config->options->len; i++)
+		g_ptr_array_add(argv, g_strdup(g_ptr_array_index(config->options, i)));
+	g_ptr_array_add(argv, g_strdup(config->target));
+	g_ptr_array_add(argv, NULL);
+
+	if (copy_source(paths, copy, error) && write_compiler(compiler, target, error) &&
+	    write_pkg_config(tools, error) &&
+	    run_argv(copy, env, (gchar **)argv->pdata, NULL, error))
+		program = g_build_filename(copy, config->target, NULL);
+	g_ptr_array_unref(argv);
+	g_strfreev(env);
+	g_free(path);
+	g_free(tools);
+	g_free(host);
+	g_free(libdir);
+	g_free(prefix);
+	g_free(compiler);
+	g_free(copy);
+	return program;
+}
+
+static gchar *
+build_meson(
+	const LiConfig	*config,
+	const LiPaths	*paths,
+	const Target	*target,
+	GError		**error
+)
+{
+	gchar *build = g_build_filename(paths->work, "meson", NULL);
+	gchar *ninja = g_build_filename(build, "build.ninja", NULL);
+	gchar *prefix = g_build_filename(paths->home, "prefix", target->target, NULL);
+	gchar *cross_target = g_strdup_printf("%s/cross/%s.ini", paths->shell, target->target);
+	gchar *cross_ios = g_build_filename(paths->shell, "cross", "ios.ini", NULL);
+	gchar *cross_app = g_build_filename(paths->work, "app.ini", NULL);
+	gchar *text = g_strdup_printf("[properties]\npkg_config_libdir = ['%s/lib/pkgconfig', '%s/share/pkgconfig']\n"
+		"[built-in options]\nc_link_args = ['-Wl,-install_name,@rpath/Program.framework/Program']\n", prefix, prefix);
+	gchar *path = g_strdup_printf("%s/tools/bin:%s/prefix/host/bin:%s", paths->home, paths->home, g_getenv("PATH"));
+	gchar **env = g_environ_setenv(g_get_environ(), "PATH", path, TRUE);
+	gchar *meson = g_build_filename(paths->home, "tools", "bin", "meson", NULL);
+	GPtrArray *argv = g_ptr_array_new();
+	gchar *program = NULL;
+	gboolean ok = g_file_set_contents(cross_app, text, -1, error);
+	guint i;
+
+	if (ok && !g_file_test(ninja, G_FILE_TEST_EXISTS)) {
+		g_ptr_array_add(argv, meson);
+		g_ptr_array_add(argv, (gpointer)"setup");
+		g_ptr_array_add(argv, build);
+		g_ptr_array_add(argv, (gpointer)paths->source);
+		g_ptr_array_add(argv, (gpointer)"--cross-file");
+		g_ptr_array_add(argv, cross_target);
+		g_ptr_array_add(argv, (gpointer)"--cross-file");
+		g_ptr_array_add(argv, cross_ios);
+		g_ptr_array_add(argv, (gpointer)"--cross-file");
+		g_ptr_array_add(argv, cross_app);
+		for (i = 0; i < config->options->len; i++)
+			g_ptr_array_add(argv, g_ptr_array_index(config->options, i));
+		g_ptr_array_add(argv, NULL);
+		ok = run_argv(NULL, env, (gchar **)argv->pdata, NULL, error);
+	}
+	if (ok && li_run(NULL, env, error, meson, "compile", "-C", build, config->target, NULL)) {
+		/* a shared_library('NAME') is libNAME.dylib */
+		gchar *file = g_strdup_printf("lib%s.dylib", config->target);
+
+		program = g_build_filename(build, file, NULL);
+		if (!g_file_test(program, G_FILE_TEST_EXISTS)) {
+			g_free(program);
+			program = g_build_filename(build, config->target, NULL);
+		}
+		g_free(file);
+	}
+	g_ptr_array_unref(argv);
+	g_free(meson);
+	g_strfreev(env);
+	g_free(path);
+	g_free(text);
+	g_free(cross_app);
+	g_free(cross_ios);
+	g_free(cross_target);
+	g_free(prefix);
+	g_free(ninja);
+	g_free(build);
+	return program;
+}
+
+static gboolean
+add_program(
+	const LiConfig	*config,
+	const LiPaths	*paths,
+	const Target	*target,
+	const gchar	*app,
+	GError		**error
+)
+{
+	gchar *built = g_str_equal(config->system, "make") ?
+		build_make(config, paths, target, error) : build_meson(config, paths, target, error);
+	gchar *framework = g_build_filename(app, "Frameworks", "Program.framework", NULL);
+	gchar *program = g_build_filename(framework, "Program", NULL);
+	gchar *id = g_strconcat(config->id, ".program", NULL);
+	gchar *symbols = NULL;
+	GString *plist = plist_new();
+	gboolean ok = built != NULL;
+
+	plist_string(plist, "CFBundleExecutable", "Program");
+	plist_string(plist, "CFBundleIdentifier", id);
+	plist_string(plist, "CFBundleInfoDictionaryVersion", "6.0");
+	plist_string(plist, "CFBundleName", "Program");
+	plist_string(plist, "CFBundlePackageType", "FMWK");
+	plist_string(plist, "CFBundleShortVersionString", config->version);
+	plist_string(plist, "CFBundleVersion", config->version);
+	plist_string(plist, "MinimumOSVersion", MIN_IOS);
+	g_string_append_printf(plist, "\t<key>CFBundleSupportedPlatforms</key><array><string>%s</string></array>\n",
+		target->platform);
+
+	if (ok) {
+		gchar *nm[] = { (gchar *)"/usr/bin/xcrun", (gchar *)"nm", (gchar *)"-gUj", built, NULL };
+
+		ok = run_argv(NULL, NULL, nm, &symbols, error);
+		if (ok && strstr(symbols, "_main\n") == NULL) {
+			g_set_error(error, LI_CONFIG_ERROR, LI_CONFIG_ERROR_INVALID,
+				"%s has no exported main()", config->target);
+			ok = FALSE;
+		}
+	}
+	if (ok) {
+		g_mkdir_with_parents(framework, 0755);
+		ok = li_run(NULL, NULL, error, "/bin/cp", built, program, NULL) &&
+			li_run(NULL, NULL, error, "/usr/bin/xcrun", "strip", "-x", program, NULL);
+	}
+	if (ok)
+		ok = write_file(framework, "Info.plist", plist_end(plist), error);
+	else
+		g_string_free(plist, TRUE);
+	g_free(symbols);
+	g_free(id);
+	g_free(program);
+	g_free(framework);
+	g_free(built);
+	return ok;
+}
+
+static gboolean
+add_icon(
+	const LiConfig	*config,
+	const LiPaths	*paths,
+	const Target	*target,
+	const gchar	*app,
+	GError		**error
+)
+{
+	const gchar *contents = "{\"images\":[{\"filename\":\"icon.png\",\"idiom\":\"universal\","
+		"\"platform\":\"ios\",\"size\":\"1024x1024\"}],\"info\":{\"author\":\"libreios\",\"version\":1}}\n";
+	gchar *catalog = g_build_filename(paths->work, "Assets.xcassets", NULL);
+	gchar *set = g_build_filename(catalog, "AppIcon.appiconset", NULL);
+	gchar *png = g_build_filename(set, "icon.png", NULL);
+	gchar *partial = g_build_filename(paths->work, "icon.plist", NULL);
+	gchar *info = g_build_filename(app, "Info.plist", NULL);
+	gchar *merge = g_strdup_printf("Merge %s", partial);
+	gboolean ok;
+
+	g_mkdir_with_parents(set, 0755);
+	ok = write_file(set, "Contents.json", g_strdup(contents), error) &&
+		li_run(NULL, NULL, error, "/usr/bin/sips", "-s", "format", "png", "-z", "1024", "1024",
+			config->icon, "--out", png, NULL) &&
+		li_run(NULL, NULL, error, "/usr/bin/xcrun", "actool", catalog, "--compile", app,
+			"--platform", target->sdk, "--minimum-deployment-target", MIN_IOS,
+			"--app-icon", "AppIcon", "--target-device", "iphone", "--target-device", "ipad",
+			"--output-partial-info-plist", partial, "--errors", NULL) &&
+		li_run(NULL, NULL, error, "/usr/libexec/PlistBuddy", "-c", merge, info, NULL);
+	g_free(merge);
+	g_free(info);
+	g_free(partial);
+	g_free(png);
+	g_free(set);
+	g_free(catalog);
+	return ok;
+}
+
+static gboolean
+sign(
+	const LiConfig	*config,
+	const LiPaths	*paths,
+	const Target	*target,
+	const gchar	*app,
+	GError		**error
+)
+{
+	gboolean device = g_str_equal(target->sdk, "iphoneos");
+	gchar *framework = g_build_filename(app, "Frameworks", "Program.framework", NULL);
+	gchar *embedded = g_build_filename(app, "embedded.mobileprovision", NULL);
+	gchar *profile = g_build_filename(paths->work, "profile.plist", NULL);
+	gchar *rights = g_build_filename(paths->work, "entitlements.plist", NULL);
+	const gchar *identity = device ? config->identity : "-";
+	gboolean ok = TRUE;
+
+	if (identity != NULL) {
+		if (g_file_test(framework, G_FILE_TEST_EXISTS))
+			ok = li_run(NULL, NULL, error, "/usr/bin/codesign", "--force", "--sign", identity,
+				"--timestamp=none", framework, NULL);
+		if (ok && device)
+			ok = li_run(NULL, NULL, error, "/bin/cp", config->profile, embedded, NULL) &&
+				li_run(NULL, NULL, error, "/usr/bin/security", "cms", "-D", "-i", config->profile,
+					"-o", profile, NULL) &&
+				li_run(NULL, NULL, error, "/usr/bin/plutil", "-extract", "Entitlements", "xml1",
+					"-o", rights, profile, NULL) &&
+				li_run(NULL, NULL, error, "/usr/bin/codesign", "--force", "--sign", identity,
+					"--timestamp=none", "--entitlements", rights, app, NULL);
+		else if (ok)
+			ok = li_run(NULL, NULL, error, "/usr/bin/codesign", "--force", "--sign", identity, app, NULL);
+	}
+	g_free(rights);
+	g_free(profile);
+	g_free(embedded);
+	g_free(framework);
+	return ok;
+}
+
+/* Returns: (nullable): the path of the .app; free it with g_free() */
+gchar *
+li_build(
+	const LiConfig	*config,
+	const LiPaths	*paths,
+	GError		**error
+)
+{
+	const Target *target = find_target(paths->target);
+	gchar *app;
+	gchar *executable;
+	gchar *source;
+	gchar *assets;
+	gboolean ok;
+	guint i;
+
+	if (target == NULL) {
+		g_set_error(error, LI_CONFIG_ERROR, LI_CONFIG_ERROR_INVALID, "unknown target: %s", paths->target);
+		return NULL;
+	}
+	app = g_strdup_printf("%s/%s.app", paths->work, config->id);
+	executable = g_build_filename(app, "App", NULL);
+	source = g_build_filename(paths->shell, "ios", "shell.m", NULL);
+	assets = g_build_filename(app, "assets", NULL);
+
+	/* the .app is made again each time: no file of an older build stays */
+	g_mkdir_with_parents(paths->work, 0755);
+	ok = li_run(NULL, NULL, error, "/bin/rm", "-rf", app, NULL);
+	g_mkdir_with_parents(app, 0755);
+	if (ok && config->mode == LI_MODE_LOCAL)
+		ok = add_program(config, paths, target, app, error);
+	if (ok && config->mode == LI_MODE_LOCAL) {
+		gchar *certificates = g_build_filename(paths->home, "cacert.pem", NULL);
+
+		ok = li_run(NULL, NULL, error, "/bin/cp", certificates, app, NULL);
+		g_free(certificates);
+	}
+	ok = ok && write_file(app, "Info.plist", li_info_plist(config, target->target), error) &&
+		write_file(app, "libreios.plist", li_settings_plist(config), error) &&
+		li_run(NULL, NULL, error, "/usr/bin/xcrun", "--sdk", target->sdk, "clang", "-target", target->triple,
+			"-O2", "-fobjc-arc", source, "-framework", "UIKit", "-framework", "WebKit", "-framework",
+			"Foundation", "-framework", "CoreGraphics", "-o", executable, NULL);
+	if (ok && config->assets->len > 0)
+		g_mkdir_with_parents(assets, 0755);
+	for (i = 0; ok && i < config->assets->len; i++)
+		ok = li_run(NULL, NULL, error, "/bin/cp", "-RL", g_ptr_array_index(config->assets, i), assets, NULL);
+	if (ok && config->icon != NULL)
+		ok = add_icon(config, paths, target, app, error);
+	ok = ok && sign(config, paths, target, app, error);
+	g_free(assets);
+	g_free(source);
+	g_free(executable);
+	if (!ok) {
+		g_free(app);
+		return NULL;
+	}
+	return app;
+}

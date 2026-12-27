@@ -1,0 +1,18 @@
+--- a/meson.build
++++ b/meson.build
+@@ -150,12 +150,14 @@
+ )
+ meson.override_dependency('sqlite3', sqlite3_dep)
+ 
+-install_headers('sqlite3.h')
++# not in include/ itself: SQLCipher's sqlite3.h has the same name
++install_headers('sqlite3.h', subdir: 'sqlite3')
+ 
+ pkgconfig = import('pkgconfig')
+ pkgconfig.generate(
+   libsqlite3,
+   description: 'An embedded SQL database engine',
++  subdirs: 'sqlite3',
+   version: meson.project_version(),
+   extra_cflags: sqlite_args,
+ )

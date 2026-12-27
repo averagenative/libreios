@@ -1,0 +1,5 @@
+build/
+/toolchain/subprojects/*/
+!/toolchain/subprojects/packagefiles/
+/toolchain/subprojects/.wraplock
+*.local.yaml

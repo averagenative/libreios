@@ -177,6 +177,7 @@ server_url(NSString *text)
 @property (nonatomic, strong) NSURL *home;
 @property (nonatomic, strong) NSDate *started;
 @property (nonatomic) BOOL asked;
+@property (nonatomic) BOOL darkPage;
 @end
 
 @implementation WebController
@@ -200,11 +201,11 @@ server_url(NSString *text)
 	self.web.navigationDelegate = self;
 	self.web.UIDelegate = self;
 	self.web.allowsBackForwardNavigationGestures = YES;
-	self.web.opaque = NO;
-	self.web.backgroundColor = background;
 	self.web.hidden = YES;
 	self.web.translatesAutoresizingMaskIntoConstraints = NO;
 	[self.view addSubview:self.web];
+	[self.web addObserver:self forKeyPath:@"themeColor" options:0 context:NULL];
+	[self.web addObserver:self forKeyPath:@"underPageBackgroundColor" options:0 context:NULL];
 
 	self.spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleLarge];
 	self.message = [UILabel new];
@@ -245,6 +246,28 @@ server_url(NSString *text)
 		[self.view addGestureRecognizer:hold];
 	}
 	[self showWaiting];
+}
+
+/* The strips above and below the page take its colour, and the clock on
+ * them one that can be read. */
+- (void)observeValueForKeyPath:(NSString *)path ofObject:(id)object change:(NSDictionary *)change
+	context:(void *)context
+{
+	UIColor *color = self.web.themeColor ?: self.web.underPageBackgroundColor;
+	CGFloat r = 1, g = 1, b = 1, a = 1;
+
+	if (self.web.hidden || color == nil || ![color getRed:&r green:&g blue:&b alpha:&a] || a < 1)
+		return;
+	self.view.backgroundColor = color;
+	self.darkPage = 0.299 * r + 0.587 * g + 0.114 * b < 0.5;
+	[self setNeedsStatusBarAppearanceUpdate];
+}
+
+- (UIStatusBarStyle)preferredStatusBarStyle
+{
+	if (self.web.hidden)
+		return UIStatusBarStyleDefault;
+	return self.darkPage ? UIStatusBarStyleLightContent : UIStatusBarStyleDarkContent;
 }
 
 - (void)viewDidAppear:(BOOL)animated
@@ -407,10 +430,16 @@ server_url(NSString *text)
 	return nil;
 }
 
+- (void)webView:(WKWebView *)web didFinishNavigation:(WKNavigation *)navigation
+{
+	[self observeValueForKeyPath:nil ofObject:web change:nil context:NULL];
+}
+
 - (void)webView:(WKWebView *)web didCommitNavigation:(WKNavigation *)navigation
 {
 	self.web.hidden = NO;
 	[self.spinner stopAnimating];
+	[self observeValueForKeyPath:nil ofObject:self.web change:nil context:NULL];
 }
 
 - (void)webView:(WKWebView *)web didFailProvisionalNavigation:(WKNavigation *)navigation withError:(NSError *)error

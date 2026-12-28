@@ -167,7 +167,7 @@ li_info_plist(
 	if (config->face_id != NULL)
 		plist_string(text, "NSFaceIDUsageDescription", config->face_id);
 	/* plain http only to this device, and only when the program is in the app */
-	if (config->mode == LI_MODE_LOCAL)
+	if (config->kind == LI_KIND_WEB && config->mode == LI_MODE_LOCAL)
 		g_string_append(text, "\t<key>NSAppTransportSecurity</key><dict>"
 			"<key>NSAllowsLocalNetworking</key><true/>"
 			"<key>NSExceptionDomains</key><dict><key>localhost</key><dict>"
@@ -183,14 +183,21 @@ li_settings_plist(const LiConfig *config)
 	guint i;
 
 	plist_string(text, "name", config->name);
+	if (config->background != NULL)
+		plist_string(text, "background", config->background);
+	if (config->kind == LI_KIND_GTK) {
+		gchar *program = g_path_get_basename(config->target);
+
+		plist_string(text, "program", program);
+		g_free(program);
+		return plist_end(text);
+	}
 	plist_string(text, "mode", config->mode == LI_MODE_SERVER ? "server" : "local");
 	plist_string(text, "path", config->path);
 	if (config->address != NULL)
 		plist_string(text, "address", config->address);
 	if (config->prompt != NULL)
 		plist_string(text, "prompt", config->prompt);
-	if (config->background != NULL)
-		plist_string(text, "background", config->background);
 	if (config->open_printed)
 		plist_string(text, "open", "printed");
 	if (config->mode == LI_MODE_LOCAL) {
@@ -586,6 +593,52 @@ write_simulator_rights(
 	return write_file(paths->work, "simulator.plist", plist_end(text), error);
 }
 
+/* The executable of the .app: one of the two shells. */
+static gboolean
+compile_shell(
+	const LiConfig	*config,
+	const LiPaths	*paths,
+	const Target	*target,
+	const gchar	*executable,
+	GError		**error
+)
+{
+	const gchar *common[] = { "/usr/bin/xcrun", "--sdk", target->sdk, "clang", "-target", target->triple, "-O2",
+		"-framework", "UIKit", "-framework", "Foundation", "-framework", "CoreGraphics", "-o", executable };
+	gchar *dir = g_build_filename(paths->shell, "ios", NULL);
+	gchar *prefix = g_build_filename(paths->home, "prefix", target->target, NULL);
+	GPtrArray *argv = g_ptr_array_new_with_free_func(g_free);
+	gboolean ok;
+	guint i;
+
+	for (i = 0; i < G_N_ELEMENTS(common); i++)
+		g_ptr_array_add(argv, g_strdup(common[i]));
+	g_ptr_array_add(argv, g_build_filename(dir, "program.m", NULL));
+	if (config->kind == LI_KIND_GTK) {
+		/* GLib's headers only: the program has the library */
+		g_ptr_array_add(argv, g_strdup("-isystem"));
+		g_ptr_array_add(argv, g_build_filename(prefix, "include", "glib-2.0", NULL));
+		g_ptr_array_add(argv, g_strdup("-isystem"));
+		g_ptr_array_add(argv, g_build_filename(prefix, "lib", "glib-2.0", "include", NULL));
+		g_ptr_array_add(argv, g_build_filename(dir, "gtk.m", NULL));
+		g_ptr_array_add(argv, g_build_filename(dir, "loop.m", NULL));
+	} else {
+		g_ptr_array_add(argv, g_strdup("-fobjc-arc"));
+		g_ptr_array_add(argv, g_strdup("-framework"));
+		g_ptr_array_add(argv, g_strdup("WebKit"));
+		g_ptr_array_add(argv, g_build_filename(dir, "shell.m", NULL));
+	}
+	if (g_str_equal(target->sdk, "iphonesimulator"))
+		g_ptr_array_add(argv, g_strdup_printf("-Wl,-sectcreate,__TEXT,__entitlements,%s/simulator.plist",
+			paths->work));
+	g_ptr_array_add(argv, NULL);
+	ok = run_argv(NULL, NULL, (gchar **)argv->pdata, NULL, error);
+	g_ptr_array_unref(argv);
+	g_free(prefix);
+	g_free(dir);
+	return ok;
+}
+
 /* Returns: (nullable): the path of the .app; free it with g_free() */
 gchar *
 li_build(
@@ -597,9 +650,7 @@ li_build(
 	const Target *target = find_target(paths->target);
 	gchar *app;
 	gchar *executable;
-	gchar *source;
 	gchar *assets;
-	gchar *rights;
 	gboolean ok;
 	guint i;
 
@@ -609,9 +660,7 @@ li_build(
 	}
 	app = g_strdup_printf("%s/%s.app", paths->work, config->id);
 	executable = g_build_filename(app, "App", NULL);
-	source = g_build_filename(paths->shell, "ios", "shell.m", NULL);
 	assets = g_build_filename(app, "assets", NULL);
-	rights = g_strdup_printf("-Wl,-sectcreate,__TEXT,__entitlements,%s/simulator.plist", paths->work);
 
 	/* the .app is made again each time: no file of an older build stays */
 	g_mkdir_with_parents(paths->work, 0755);
@@ -628,10 +677,7 @@ li_build(
 	ok = ok && write_file(app, "Info.plist", li_info_plist(config, target->target), error) &&
 		write_file(app, "libreios.plist", li_settings_plist(config), error) &&
 		write_simulator_rights(config, paths, error) &&
-		li_run(NULL, NULL, error, "/usr/bin/xcrun", "--sdk", target->sdk, "clang", "-target", target->triple,
-			"-O2", "-fobjc-arc", source, "-framework", "UIKit", "-framework", "WebKit", "-framework",
-			"Foundation", "-framework", "CoreGraphics", "-o", executable,
-			g_str_equal(target->sdk, "iphonesimulator") ? rights : NULL, NULL);
+		compile_shell(config, paths, target, executable, error);
 	if (ok && config->assets->len > 0)
 		g_mkdir_with_parents(assets, 0755);
 	for (i = 0; ok && i < config->assets->len; i++)
@@ -639,9 +685,7 @@ li_build(
 	if (ok && config->icon != NULL)
 		ok = add_icon(config, paths, target, app, error);
 	ok = ok && sign(config, paths, target, app, error);
-	g_free(rights);
 	g_free(assets);
-	g_free(source);
 	g_free(executable);
 	if (!ok) {
 		g_free(app);

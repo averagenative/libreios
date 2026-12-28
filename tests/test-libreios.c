@@ -9,6 +9,7 @@
 
 #define APP "app: {name: 'A & B', id: org.example.app, version: 1.2.3}\n"
 #define LOCAL APP "mode: local\nbuild: {system: make, target: out/app}\nweb: {port: 8470, args: ['{port}', '<x>']}\n"
+#define GTK APP "kind: gtk\nbuild: {system: make, target: out/app}\n"
 
 static LiConfig *
 load(
@@ -34,6 +35,34 @@ test_local(void)
 }
 
 static void
+test_kind(void)
+{
+	GError *error = NULL;
+	LiConfig *config = load(LOCAL, &error);
+	gchar *text;
+
+	g_assert_no_error(error);
+	g_assert_cmpint(config->kind, ==, LI_KIND_WEB);
+	li_config_free(config);
+	config = load("kind: web\n" LOCAL, &error);
+	g_assert_no_error(error);
+	g_assert_cmpint(config->kind, ==, LI_KIND_WEB);
+	li_config_free(config);
+	config = load(GTK "mode: local\n", &error);
+	g_assert_no_error(error);
+	g_assert_cmpint(config->kind, ==, LI_KIND_GTK);
+	/* a GTK app loads no page */
+	text = li_info_plist(config, "iphonesimulator-x86_64");
+	g_assert_null(strstr(text, "NSAppTransportSecurity"));
+	g_free(text);
+	text = li_settings_plist(config);
+	g_assert_nonnull(strstr(text, "<key>program</key><string>app</string>"));
+	g_assert_null(strstr(text, "port"));
+	g_free(text);
+	li_config_free(config);
+}
+
+static void
 test_refused(void)
 {
 	static const struct {
@@ -51,6 +80,13 @@ test_refused(void)
 		{ APP "mode: server\nsigning: {identity: me}\n", "identity and profile" },
 		{ "app: {name: A, id: 'a b.c', version: 1.0.0}\nmode: server\n", "app.id" },
 		{ "app: {name: A, id: a.b, version: '1'}\nmode: server\n", "app.version" },
+		{ APP "kind: qt\n", "web or gtk" },
+		{ GTK "web: {port: 8000}\n", "web is only for kind: web" },
+		{ "web: {path: /x}\n" GTK, "web is only for kind: web" },
+		{ GTK "web: {}\n", "web is only for kind: web" },
+		{ GTK "mode: server\n", "mode: server is only for kind: web" },
+		{ GTK "server: {prompt: Where}\n", "only for mode: server" },
+		{ APP "kind: gtk\n", "build needs" },
 		{ "", "no keys" }
 	};
 	guint i;
@@ -107,6 +143,7 @@ main(
 {
 	g_test_init(&argc, &argv, NULL);
 	g_test_add_func("/config/local", test_local);
+	g_test_add_func("/config/kind", test_kind);
 	g_test_add_func("/config/refused", test_refused);
 	g_test_add_func("/plists", test_plists);
 	return g_test_run();

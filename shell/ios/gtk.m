@@ -1,0 +1,108 @@
+/* libreios - C programs on GLib as iOS apps
+ * Copyright (C) 2026 Ben Doty
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+/* gtk.m - the app around a GTK program
+ *
+ * UIKit and GTK share the main thread. A timer of the run loop calls the
+ * program's main(), which returns when the program ends; loop.m keeps UIKit
+ * running inside of it. A timer, not dispatch_async(): a block on the main
+ * queue that does not return stops the whole queue.
+ *
+ * libreios.plist in the bundle has the settings; "libreios build" writes it.
+ */
+
+#import "loop.h"
+#import "program.h"
+
+#include <signal.h>
+#include <stdlib.h>
+
+@interface AppDelegate : UIResponder <UIApplicationDelegate>
+@property (nonatomic, strong) UIWindow *window;
+@end
+
+@implementation AppDelegate
+
+/* Below the windows of the program: seen until the first one, and when the
+ * start fails. */
+- (void)showProblem:(NSString *)text
+{
+	UILabel *label = [[UILabel alloc] initWithFrame:CGRectInset(self.window.bounds, 24, 24)];
+
+	label.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+	label.numberOfLines = 0;
+	label.textAlignment = NSTextAlignmentCenter;
+	label.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
+	label.text = text;
+	[self.window.rootViewController.view addSubview:label];
+}
+
+- (BOOL)programHasWindow
+{
+	for (UIScene *scene in UIApplication.sharedApplication.connectedScenes)
+		if ([scene isKindOfClass:UIWindowScene.class])
+			for (UIWindow *window in ((UIWindowScene *)scene).windows)
+				if (window != self.window && !window.hidden && window.windowLevel == UIWindowLevelNormal)
+					return YES;
+	return NO;
+}
+
+- (void)runProgram:(NSString *)name
+{
+	void *library;
+	LiMainFunc function;
+	char *argv[2] = { NULL, NULL };
+	BOOL seen;
+	int status;
+
+	li_program_set_directories();
+	function = li_program_open(&library);
+	if (function == NULL) {
+		[self showProblem:@"The app could not start."];
+		return;
+	}
+	if (!li_loop_install(library)) {
+		NSLog(@"libreios: the program does not export GLib's main loop");
+		[self showProblem:@"The app could not start."];
+		return;
+	}
+	argv[0] = strdup(name.UTF8String);
+	status = function(1, argv);
+	seen = [self programHasWindow];
+	NSLog(@"libreios: main() returned %d", status);
+	if (seen)
+		exit(status);
+	[self showProblem:[NSString stringWithFormat:@"The program ended with status %d.", status]];
+}
+
+- (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)options
+{
+	NSDictionary *settings = [NSDictionary dictionaryWithContentsOfURL:
+		[NSBundle.mainBundle URLForResource:@"libreios" withExtension:@"plist"]];
+	NSTimer *timer = [NSTimer timerWithTimeInterval:0 repeats:NO block:^(NSTimer *fired) {
+		[self runProgram:settings[@"program"]];
+	}];
+
+	self.window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
+	self.window.rootViewController = [UIViewController new];
+	self.window.rootViewController.view.backgroundColor = li_color_from_hex(settings[@"background"]);
+	[self.window makeKeyAndVisible];
+	[NSRunLoop.mainRunLoop addTimer:timer forMode:NSRunLoopCommonModes];
+	return YES;
+}
+
+@end
+
+int
+main(
+	int	argc,
+	char	**argv
+)
+{
+	signal(SIGPIPE, SIG_IGN);
+	@autoreleasepool {
+		return UIApplicationMain(argc, argv, nil, NSStringFromClass([AppDelegate class]));
+	}
+}

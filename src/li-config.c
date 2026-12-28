@@ -87,6 +87,15 @@ set_scalar(
 	guint i;
 	guint64 port;
 
+	if (g_str_equal(key, "kind")) {
+		if (g_str_equal(value, "web"))
+			config->kind = LI_KIND_WEB;
+		else if (g_str_equal(value, "gtk"))
+			config->kind = LI_KIND_GTK;
+		else
+			return fail(error, "kind is \"%s\": use web or gtk", value);
+		return TRUE;
+	}
 	if (g_str_equal(key, "mode")) {
 		if (g_str_equal(value, "local"))
 			config->mode = LI_MODE_LOCAL;
@@ -178,6 +187,9 @@ read_mapping(
 			return fail(error, "a key must be a name");
 		key = section == NULL ? g_strdup((const gchar *)name->data.scalar.value) :
 			g_strdup_printf("%s.%s", section, (const gchar *)name->data.scalar.value);
+		/* kind can come later in the file: check() looks at this */
+		if (g_str_equal(key, "web"))
+			config->has_web = TRUE;
 		if (value->type == YAML_SCALAR_NODE)
 			ok = set_scalar(config, key, (const gchar *)value->data.scalar.value, base_dir, error);
 		else if (value->type == YAML_SEQUENCE_NODE)
@@ -212,6 +224,12 @@ check(
 		return fail(error, "web.path must start with /");
 	if ((config->identity == NULL) != (config->profile == NULL))
 		return fail(error, "signing needs identity and profile");
+	if (config->kind == LI_KIND_GTK) {
+		if (config->has_web)
+			return fail(error, "web is only for kind: web");
+		if (config->mode == LI_MODE_SERVER)
+			return fail(error, "mode: server is only for kind: web");
+	}
 	if (config->mode == LI_MODE_SERVER) {
 		if (config->target != NULL || config->system != NULL || config->port != 0 || config->args->len > 0)
 			return fail(error, "mode: server has no program: remove build, web.port and web.args");
@@ -227,7 +245,7 @@ check(
 		return fail(error, "build.system is \"%s\": use make or meson", config->system);
 	if (g_path_is_absolute(config->target) || strstr(config->target, "..") != NULL)
 		return fail(error, "build.target must be a path in the build");
-	if (config->port == 0)
+	if (config->kind == LI_KIND_WEB && config->port == 0)
 		return fail(error, "web.port is not set");
 	return TRUE;
 }

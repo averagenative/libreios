@@ -32,7 +32,7 @@ version. "Sim" is the simulator; "phone" is a real iPhone.
 
 - [x] 4.1 Write touch sequences and their cancelling; check tap, flick, drag from a button, and long press with XCUITest
 - [ ] 4.2 Write the seat, mouse, trackpad and hardware keys (key tables from gtk!10910); check a shortcut in the sim, and a trackpad on an iPad sim
-- [ ] 4.3 Write the input method with `UIKeyInput`, and end the window above the keyboard; check typing, delete, and a field at the bottom of a page
+- [x] 4.3 Write the input method with `UIKeyInput`, and end the window above the keyboard; check typing, delete, and a field at the bottom of a page
 - [ ] 4.4 Write `examples/gtk-demo`: button, entry, long list, menu, dialog, drawing area; check that its XCUITest passes in the sim and that it is used by hand on the phone
 - [ ] 4.5 Document GTK apps in the README, with limits and credit; check by following it in a fresh checkout
 - [ ] 4.6 Ask the owner whether to write to GTK's developers and to the author of gtk!10910, and to merge `feat/gtk`
@@ -55,8 +55,8 @@ version. "Sim" is the simulator; "phone" is a real iPhone.
 
 - [ ] 7.1 Build libadwaita, and give the demo an adaptive page; check on the smallest and the largest iPhone sim
 - [ ] 7.2 Clipboard for text, images and files, read only on paste; check copy and paste with Notes, and that a start shows no paste message
-- [ ] 7.3 File dialogs: open, several, save, folder, cancel; check with the Files app
-- [ ] 7.4 Photo picker; check that no permission question appears
+- [x] 7.3 File dialogs: open, several, save, folder, cancel; check with the Files app
+- [x] 7.4 Photo picker; check that no permission question appears
 - [ ] 7.5 Links; check a web link, a mail link and an unknown kind
 - [ ] 7.6 Local notifications with actions; check allow, refuse and tap on the phone
 - [ ] 7.7 TLS with `libreios-tls`; check a good and a wrong certificate

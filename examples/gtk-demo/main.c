@@ -257,6 +257,207 @@ on_dialog(
 	g_object_unref(dialog);
 }
 
+/* What came back from a file dialog: the names, and the start of the first */
+static void
+note_files(
+	GListModel	*files,
+	GError		*error
+)
+{
+	GString *names = g_string_new(NULL);
+	guint i;
+
+	if (files == NULL) {
+		note("files", g_error_matches(error, GTK_DIALOG_ERROR, GTK_DIALOG_ERROR_DISMISSED) ? "dismissed" : error->message);
+		g_error_free(error);
+		g_string_free(names, TRUE);
+		return;
+	}
+	for (i = 0; i < g_list_model_get_n_items(files); i++) {
+		GFile *file = g_list_model_get_item(files, i);
+		gchar *name = g_file_get_basename(file);
+		gchar *content = NULL;
+		gsize length = 0;
+
+		if (i == 0 && g_file_load_contents(file, NULL, &content, &length, NULL, &error)) {
+			g_key_file_set_uint64(state, "demo", "size", length);
+			if (length < 100 && g_utf8_validate(content, length, NULL))
+				note("content", content);
+		} else if (i == 0) {
+			note("content", error->message);
+			g_clear_error(&error);
+		}
+		g_string_append_printf(names, "%s%s", i > 0 ? "," : "", name);
+		g_free(content);
+		g_free(name);
+		g_object_unref(file);
+	}
+	note("files", names->str);
+	g_string_free(names, TRUE);
+	g_object_unref(files);
+}
+
+static void
+on_opened(
+	GObject		*source,
+	GAsyncResult	*result,
+	gpointer	 user_data
+)
+{
+	GError *error = NULL;
+
+	(void)user_data;
+	note_files(gtk_file_dialog_open_multiple_finish(GTK_FILE_DIALOG(source), result, &error), error);
+}
+
+static void
+on_folder(
+	GObject		*source,
+	GAsyncResult	*result,
+	gpointer	 user_data
+)
+{
+	GError *error = NULL;
+	GFile *folder = gtk_file_dialog_select_folder_finish(GTK_FILE_DIALOG(source), result, &error);
+	GFileEnumerator *children;
+	GFileInfo *info;
+	GString *names = g_string_new(NULL);
+
+	(void)user_data;
+	if (folder == NULL) {
+		note("folder", "dismissed");
+		g_error_free(error);
+	} else {
+		children = g_file_enumerate_children(folder, G_FILE_ATTRIBUTE_STANDARD_NAME, 0, NULL, &error);
+		while (children != NULL && (info = g_file_enumerator_next_file(children, NULL, NULL)) != NULL) {
+			if (g_file_info_get_name(info)[0] != '.')
+				g_string_append_printf(names, "%s;", g_file_info_get_name(info));
+			g_object_unref(info);
+		}
+		note("folder", children != NULL ? names->str : error->message);
+		g_clear_object(&children);
+		g_clear_error(&error);
+		g_object_unref(folder);
+	}
+	g_string_free(names, TRUE);
+}
+
+static void
+on_saved(
+	GObject		*source,
+	GAsyncResult	*result,
+	gpointer	 user_data
+)
+{
+	static const gchar content[] = "written by the demo";
+	GError *error = NULL;
+	GFile *file = gtk_file_dialog_save_finish(GTK_FILE_DIALOG(source), result, &error);
+
+	(void)user_data;
+	if (file == NULL)
+		note("saved", "dismissed");
+	else if (g_file_replace_contents(file, content, sizeof content - 1, NULL, FALSE, 0, NULL, NULL, &error))
+		note("saved", "yes");
+	else
+		note("saved", error->message);
+	g_clear_error(&error);
+	g_clear_object(&file);
+}
+
+static void
+on_file_action(
+	GSimpleAction	*action,
+	GVariant	*parameter,
+	gpointer	 user_data
+)
+{
+	const gchar *name = g_action_get_name(G_ACTION(action));
+	GtkWindow *window = gtk_application_get_active_window(user_data);
+	GtkFileDialog *dialog = gtk_file_dialog_new();
+
+	(void)parameter;
+	if (g_str_equal(name, "save")) {
+		gtk_file_dialog_set_initial_name(dialog, "demo.txt");
+		gtk_file_dialog_save(dialog, window, NULL, on_saved, NULL);
+	} else if (g_str_equal(name, "folder")) {
+		gtk_file_dialog_select_folder(dialog, window, NULL, on_folder, NULL);
+	} else {
+		GtkFileFilter *filter = gtk_file_filter_new();
+		GListStore *filters = g_list_store_new(GTK_TYPE_FILE_FILTER);
+
+		gtk_file_filter_add_mime_type(filter, g_str_equal(name, "photo") ? "image/*" : "text/plain");
+		g_list_store_append(filters, filter);
+		gtk_file_dialog_set_filters(dialog, G_LIST_MODEL(filters));
+		gtk_file_dialog_open_multiple(dialog, window, NULL, on_opened, NULL);
+		g_object_unref(filters);
+		g_object_unref(filter);
+	}
+	g_object_unref(dialog);
+}
+
+/* Where the widget with the focus is, once the keyboard has come */
+static gboolean
+note_place(gpointer window)
+{
+	GtkWidget *focus = gtk_window_get_focus(window);
+	graphene_rect_t bounds;
+	graphene_point_t cursor = GRAPHENE_POINT_INIT(0, 0);
+
+	if (focus == NULL || !gtk_widget_compute_bounds(focus, window, &bounds))
+		return G_SOURCE_CONTINUE;
+	if (GTK_IS_TEXT_VIEW(focus)) {
+		GdkRectangle strong;
+		gint x, y;
+
+		gtk_text_view_get_cursor_locations(GTK_TEXT_VIEW(focus), NULL, &strong, NULL);
+		gtk_text_view_buffer_to_window_coords(GTK_TEXT_VIEW(focus), GTK_TEXT_WINDOW_WIDGET,
+			strong.x, strong.y + strong.height, &x, &y);
+		cursor.y = y;
+		bounds.origin.y += cursor.y;
+		bounds.size.height = 0;
+	}
+	g_key_file_set_integer(state, "demo", "focus-top", (gint)bounds.origin.y);
+	g_key_file_set_integer(state, "demo", "focus-bottom", (gint)(bounds.origin.y + bounds.size.height));
+	g_key_file_set_integer(state, "demo", "window-height", gtk_widget_get_height(window));
+	save_state();
+	return G_SOURCE_CONTINUE;
+}
+
+static void
+on_form(
+	GSimpleAction	*action,
+	GVariant	*parameter,
+	gpointer	 user_data
+)
+{
+	GtkWindow *window = gtk_application_get_active_window(user_data);
+	GtkWidget *scrolled = gtk_scrolled_window_new();
+	GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 12);
+	GtkWidget *notes = gtk_text_view_new();
+	gint i;
+
+	(void)action;
+	(void)parameter;
+	for (i = 1; i <= 14; i++) {
+		GtkWidget *entry = gtk_entry_new();
+		gchar *text = g_strdup_printf("Field %d", i);
+
+		gtk_entry_set_placeholder_text(GTK_ENTRY(entry), text);
+		g_signal_connect(entry, "changed", G_CALLBACK(on_changed), NULL);
+		gtk_box_append(GTK_BOX(box), entry);
+		g_free(text);
+	}
+	gtk_text_view_set_wrap_mode(GTK_TEXT_VIEW(notes), GTK_WRAP_WORD_CHAR);
+	gtk_widget_set_size_request(notes, -1, 200);
+	gtk_box_append(GTK_BOX(box), notes);
+	gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scrolled), box);
+	gtk_window_set_child(window, scrolled);
+	note("page", "form");
+	if (g_getenv("GTK_DEMO_FORM") != NULL)
+		gtk_widget_grab_focus(notes);
+	g_timeout_add(500, note_place, window);
+}
+
 static void
 on_quit(
 	GSimpleAction	*action,
@@ -306,6 +507,11 @@ on_activate(
 	(void)user_data;
 	g_menu_append(menu, "Ask", "app.dialog");
 	g_menu_append(menu, "Quit", "app.quit");
+	g_menu_append(menu, "Form", "app.form");
+	g_menu_append(menu, "Open", "app.open");
+	g_menu_append(menu, "Save", "app.save");
+	g_menu_append(menu, "Photo", "app.photo");
+	g_menu_append(menu, "Folder", "app.folder");
 	gtk_menu_button_set_icon_name(GTK_MENU_BUTTON(menu_button), "open-menu-symbolic");
 	gtk_menu_button_set_menu_model(GTK_MENU_BUTTON(menu_button), G_MENU_MODEL(menu));
 	g_object_unref(menu);
@@ -350,6 +556,9 @@ on_activate(
 	gtk_window_set_child(GTK_WINDOW(window), box);
 	gtk_window_present(GTK_WINDOW(window));
 	note("window", "shown");
+	/* opens the form at its last field, to look at the cursor blinking */
+	if (g_getenv("GTK_DEMO_FORM") != NULL)
+		g_action_group_activate_action(G_ACTION_GROUP(app), "form", NULL);
 	if (g_getenv("GTK_DEMO_SCROLL") != NULL)
 		g_timeout_add_seconds(2, start_scroll, scrolled);
 }
@@ -362,6 +571,11 @@ main(
 {
 	static const GActionEntry actions[] = {
 		{ "dialog", on_dialog, NULL, NULL, NULL, { 0 } },
+		{ "open", on_file_action, NULL, NULL, NULL, { 0 } },
+		{ "save", on_file_action, NULL, NULL, NULL, { 0 } },
+		{ "photo", on_file_action, NULL, NULL, NULL, { 0 } },
+		{ "folder", on_file_action, NULL, NULL, NULL, { 0 } },
+		{ "form", on_form, NULL, NULL, NULL, { 0 } },
 		{ "quit", on_quit, NULL, NULL, NULL, { 0 } }
 	};
 	GtkApplication *app;

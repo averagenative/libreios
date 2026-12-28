@@ -61,6 +61,25 @@ gdk_ios_vulkan_context_surface_attach (GdkDrawContext  *context,
   return GDK_DRAW_CONTEXT_CLASS (gdk_ios_vulkan_context_parent_class)->surface_attach (context, error);
 }
 
+/* GDK remembers for each image of the swapchain what changed since it was
+ * shown, and repaints only that. In MoltenVK an image stands for whatever
+ * drawable Metal has next, so what is in it is not known: repaint all of it. */
+static void
+gdk_ios_vulkan_context_begin_frame (GdkDrawContext  *context,
+                                    gpointer         context_data,
+                                    cairo_region_t  *region,
+                                    GdkColorState  **out_color_state,
+                                    GdkMemoryDepth  *out_depth)
+{
+  guint width, height;
+
+  gdk_draw_context_get_buffer_size (context, &width, &height);
+  cairo_region_union_rectangle (region, &(cairo_rectangle_int_t) { 0, 0, width, height });
+
+  GDK_DRAW_CONTEXT_CLASS (gdk_ios_vulkan_context_parent_class)->begin_frame (context, context_data, region,
+                                                                             out_color_state, out_depth);
+}
+
 static void
 gdk_ios_vulkan_context_end_frame (GdkDrawContext *context,
                                   gpointer        context_data,
@@ -94,6 +113,7 @@ gdk_ios_vulkan_context_class_init (GdkIOSVulkanContextClass *klass)
   vulkan_context_class->create_surface = gdk_ios_vulkan_context_create_surface;
 
   draw_context_class->surface_attach = gdk_ios_vulkan_context_surface_attach;
+  draw_context_class->begin_frame = gdk_ios_vulkan_context_begin_frame;
   draw_context_class->end_frame = gdk_ios_vulkan_context_end_frame;
   draw_context_class->surface_resized = gdk_ios_vulkan_context_surface_resized;
 }

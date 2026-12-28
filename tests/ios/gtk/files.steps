@@ -1,0 +1,40 @@
+# examples/gtk-demo on an iPhone 16 Pro: save a file, open it, choose its
+# folder. Nothing may be in "On My iPhone" before; the test leaves demo.txt there.
+app org.libreios.gtkdemo
+state-file Library/Application Support/data/share/state.ini
+launch
+expect state.window = shown
+# save
+tap 378 85
+wait 1
+tap 353 252
+# iOS takes its time with the first picker
+wait 8
+see Save
+wait 2
+screenshot save
+tap 370 100
+expect state.saved = yes
+wait 1
+# open it again; the picker stands in the folder of the last time
+tap 378 85
+wait 1
+tap 353 223
+see Cancel
+wait 4
+tap 71 235
+wait 1
+screenshot open
+tap 368 100
+expect state.files = demo.txt
+expect state.content = written by the demo
+wait 1
+# the folder
+tap 378 85
+wait 1
+tap 353 310
+see Open
+wait 3
+tap 368 100
+expect state.folder = demo.txt;
+screenshot folder

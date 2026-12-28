@@ -37,6 +37,7 @@ Coordinates are points from the upper left corner of the window.
 | `keys TEXT`, `delete` | taps the keys of the English on-screen keyboard |
 | `rotate portrait`, `landscape-left`, `landscape-right` | direction of the device |
 | `appearance dark`, `light` | |
+| `still X Y WIDTH HEIGHT SECONDS` | that part of the screen must not change, not even for a moment |
 | `screenshot NAME`, `tree NAME` | the screen, and the accessibility tree |
 | `see LABEL` | waits for it in the accessibility tree |
 | `expect VALUE = VALUE` | also `!=`, `<`, `>`; tries for 5 seconds |
@@ -59,7 +60,8 @@ once and not twice, `wait 1` before `expect state.clicks = 1`.
 - `run`, `runner.m`: the command, and the XCTest bundle that does the steps
 - `probe.m`: an app that writes down each touch and key, to test the runner
 - `hello.steps`: for `examples/hello`; the other `.steps` use the probe
-- `gtk/`: for `examples/gtk-demo`, with places for an iPhone 16 Pro
+- `gtk/`: for `examples/gtk-demo`, with places for an iPhone 16 Pro;
+  `files.steps` needs an empty "On My iPhone"
 - `broken/`: must fail; `make ui-test` checks that it does
 
 ## A Japanese keyboard

@@ -85,6 +85,40 @@ pause_for(NSTimeInterval seconds)
 	[super recordIssue:issue];
 }
 
+/* The pixels of a part of the screen, as 32 bits each */
+- (NSData *)pixels:(CGRect)area
+{
+	UIImage *image = XCUIScreen.mainScreen.screenshot.image;
+	CGFloat scale = image.scale;
+	size_t width = area.size.width * scale, height = area.size.height * scale;
+	NSMutableData *pixels = [NSMutableData dataWithLength:width * height * 4];
+	CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+	CGContextRef context = CGBitmapContextCreate(pixels.mutableBytes, width, height, 8, width * 4, space,
+		(CGBitmapInfo)kCGImageAlphaPremultipliedLast);
+
+	CGContextDrawImage(context, CGRectMake(-area.origin.x * scale,
+		(area.origin.y + area.size.height - image.size.height) * scale,
+		image.size.width * scale, image.size.height * scale), image.CGImage);
+	CGContextRelease(context);
+	CGColorSpaceRelease(space);
+	return pixels;
+}
+
+/* Looks as often as it can: a wrong frame may be gone after a moment */
+- (void)still:(CGRect)area seconds:(double)seconds
+{
+	NSDate *end = [NSDate dateWithTimeIntervalSinceNow:seconds];
+	NSData *first = [self pixels:area];
+	int changed = 0, count = 0;
+
+	while (end.timeIntervalSinceNow > 0) {
+		count++;
+		if (![[self pixels:area] isEqualToData:first] && changed++ == 0)
+			[self screenshot:@"not-still"];
+	}
+	XCTAssert(count > 0 && changed == 0, @"%d of %d pictures are different", changed, count);
+}
+
 - (void)screenshot:(NSString *)name
 {
 	[XCUIScreen.mainScreen.screenshot.PNGRepresentation
@@ -273,7 +307,7 @@ compare(
 - (void)run:(NSString *)verb rest:(NSString *)rest
 {
 	NSDictionary<NSString *, NSNumber *> *numbers = @{ @"tap": @2, @"double-tap": @2, @"long-press": @3,
-		@"drag": @4, @"flick": @4, @"pinch": @1, @"wait": @1 };
+		@"drag": @4, @"flick": @4, @"pinch": @1, @"wait": @1, @"still": @5 };
 	NSDictionary<NSString *, NSNumber *> *turns = @{ @"portrait": @(UIDeviceOrientationPortrait),
 		@"landscape-left": @(UIDeviceOrientationLandscapeLeft),
 		@"landscape-right": @(UIDeviceOrientationLandscapeRight) };
@@ -343,6 +377,9 @@ compare(
 	} else if ([verb isEqualToString:@"appearance"]) {
 		XCTAssert([rest isEqualToString:@"dark"] || [rest isEqualToString:@"light"], @"dark or light");
 		device.appearance = [rest isEqualToString:@"dark"] ? XCUIDeviceAppearanceDark : XCUIDeviceAppearanceLight;
+	} else if ([verb isEqualToString:@"still"]) {
+		[self still:CGRectMake([words[0] doubleValue], [words[1] doubleValue],
+			[words[2] doubleValue], [words[3] doubleValue]) seconds:[words[4] doubleValue]];
 	} else if ([verb isEqualToString:@"screenshot"]) {
 		[self screenshot:rest];
 	} else if ([verb isEqualToString:@"tree"]) {

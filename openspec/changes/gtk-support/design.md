@@ -141,6 +141,19 @@ reads through GIO. "Save" asks for the name and a folder, and the program
 writes there. Access lasts until the app ends. Photos come from the photo
 picker, which needs no permission.
 
+As built:
+
+- iOS has no dialog that only asks for a name. "Save" exports an empty file, and
+  the program then writes to it. If the program does not write, the empty file
+  stays.
+- The program may write to that file only, not next to it. GIO's
+  `g_file_replace()` copes with that; `g_file_set_contents()` does not.
+- iOS has no choice between filters. All of a dialog's filters count together,
+  and a pattern that iOS cannot express allows every file.
+- A dialog with only image or video filters shows the photos, and never the
+  Files app. Photos are copied to the app's temporary folder. iOS is asked for
+  the most compatible form, which is JPEG instead of HEIC.
+
 ### 9. AccessKit for VoiceOver
 
 GTK has an AccessKit backend. We move it to the accesskit-c release that has
@@ -244,6 +257,10 @@ scrolling on the phone.
 - In the simulator, Metal aborts on a linear texture in memory that the CPU can
   write. GSK's direct upload is off there, and only there.
 - The layer is transparent: a black one gives menus black corners.
+- Each frame repaints the whole window. GDK remembers what is in each image of
+  the swapchain and repaints only the rest, but in MoltenVK an image is whatever
+  drawable Metal has next. With partial frames, half of the pictures lost all but
+  the blinking cursor. The step `still` of the tests looks for this.
 - When Vulkan does not start, the Metal view is removed, and Cairo draws.
   Checked with `GDK_DISABLE=vulkan`.
 - Touches carry the time of the finger, not of their handling. Otherwise a slow
@@ -273,5 +290,7 @@ half a millisecond is left for the jitter of the clock.
   included. The GPU's own time and the battery were not measured.
 - The first run with Vulkan had one frame of 345 ms, while the shaders were
   compiled. GTK keeps them in the app's cache directory after that.
+- These runs repainted only what had changed. With whole frames: 100% in time,
+  95% of the gaps 16.8 ms, and 6.0 ms of work.
 - 60 frames a second. A screen of 120 Hz needs a key in `Info.plist`, and more
   work each second; that is a decision for later.

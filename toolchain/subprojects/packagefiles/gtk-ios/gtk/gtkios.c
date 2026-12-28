@@ -24,7 +24,11 @@
 #include "config.h"
 
 #include "gtkprivate.h"
+#include "gtkadjustment.h"
 #include "gtknative.h"
+#include "gtkscrollable.h"
+#include "gtktextview.h"
+#include "gtkviewport.h"
 #include "gtkwindow.h"
 
 #include "gdk/ios/gdkiosroot-private.h"
@@ -136,6 +140,83 @@ get_color (GskRenderNode *node,
   return pixel;
 }
 
+/* What has to stay in view: the line of the cursor, or the whole widget */
+static gboolean
+get_focus_bounds (GtkWidget       *focus,
+                  GtkWidget       *target,
+                  graphene_rect_t *bounds)
+{
+  if (!gtk_widget_compute_bounds (focus, target, bounds))
+    return FALSE;
+
+  if (GTK_IS_TEXT_VIEW (focus))
+    {
+      GdkRectangle cursor;
+      int x, y;
+
+      gtk_text_view_get_cursor_locations (GTK_TEXT_VIEW (focus), NULL, &cursor, NULL);
+      gtk_text_view_buffer_to_window_coords (GTK_TEXT_VIEW (focus), GTK_TEXT_WINDOW_WIDGET,
+                                             cursor.x, cursor.y, &x, &y);
+      bounds->origin.y += y;
+      bounds->size.height = cursor.height;
+    }
+
+  return TRUE;
+}
+
+#define FOCUS_MARGIN 12
+
+static gboolean
+show_focus (gpointer window)
+{
+  GtkWidget *focus = gtk_window_get_focus (window);
+
+  if (focus == NULL)
+    return G_SOURCE_REMOVE;
+
+  if (GTK_IS_TEXT_VIEW (focus))
+    gtk_text_view_scroll_mark_onscreen (GTK_TEXT_VIEW (focus),
+                                        gtk_text_buffer_get_insert (gtk_text_view_get_buffer (GTK_TEXT_VIEW (focus))));
+
+  for (GtkWidget *widget = gtk_widget_get_parent (focus); widget != NULL; widget = gtk_widget_get_parent (widget))
+    {
+      GtkAdjustment *adjustment;
+      graphene_rect_t bounds;
+      double top, bottom, height;
+
+      if (!GTK_IS_VIEWPORT (widget) || !get_focus_bounds (focus, widget, &bounds))
+        continue;
+
+      adjustment = gtk_scrollable_get_vadjustment (GTK_SCROLLABLE (widget));
+      height = gtk_widget_get_height (widget);
+      top = bounds.origin.y - FOCUS_MARGIN;
+      bottom = bounds.origin.y + bounds.size.height + FOCUS_MARGIN;
+      if (top < 0 || bottom - top > height)
+        gtk_adjustment_set_value (adjustment, gtk_adjustment_get_value (adjustment) + top);
+      else if (bottom > height)
+        gtk_adjustment_set_value (adjustment, gtk_adjustment_get_value (adjustment) + bottom - height);
+    }
+
+  return G_SOURCE_REMOVE;
+}
+
+/* GTK scrolls to a widget when it gets the focus. On iOS the keyboard comes
+ * after that and makes the window lower. */
+static void
+follow_height (GtkWidget *window)
+{
+  static GQuark quark;
+  int height = gtk_widget_get_height (window);
+  int last;
+
+  if (quark == 0)
+    quark = g_quark_from_static_string ("gtk-ios-height");
+  last = GPOINTER_TO_INT (g_object_get_qdata (G_OBJECT (window), quark));
+  g_object_set_qdata (G_OBJECT (window), quark, GINT_TO_POINTER (height));
+  if (height < last)
+    g_idle_add_full (G_PRIORITY_DEFAULT, show_focus, g_object_ref (window), g_object_unref);
+}
+
 /* The app does not draw behind the clock and the home bar. The system shows
  * the colors of the app's own edges there. What the GPU drew cannot be read
  * back cheaply, so the two pixels are drawn once more. */
@@ -145,6 +226,9 @@ gtk_ios_window_drawn (GtkWidget     *widget,
 {
   GdkSurface *surface;
   int middle;
+
+  if (GTK_IS_WINDOW (widget))
+    follow_height (widget);
 
   if (!GTK_IS_WINDOW (widget) || !gtk_ios_window_is_main (GTK_WINDOW (widget)))
     return;

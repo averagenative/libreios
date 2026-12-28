@@ -121,6 +121,10 @@ What works, tested in the simulator:
 
 - taps, drags and flicks; menus and dialogs
 - the on-screen keyboard, with autocorrect, and Japanese typing
+- the field with the cursor stays above the keyboard
+- `GtkFileDialog` with the file picker of iOS, for opening, saving and folders;
+  a dialog with a filter for images only shows the photos, with no question for
+  permission
 - selecting with two taps or by holding, and cut, copy and paste
 - turning the phone, the safe area, going to the background and back
 - Arabic, Chinese and emoji, in the fonts of iOS
@@ -134,7 +138,8 @@ What does not, or is not tested yet:
 
 - selecting, copying and pasting on a real iPhone, and iPad windows
 - Chinese typing, dictation, a hardware keyboard
-- VoiceOver, file and photo pickers, video and sound, notifications, libadwaita
+- the pickers with iCloud Drive or on a real iPhone
+- VoiceOver, video and sound, notifications, libadwaita
 
 iOS asks each time before the app gets text that another app copied.
 

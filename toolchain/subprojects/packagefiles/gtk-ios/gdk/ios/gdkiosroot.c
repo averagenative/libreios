@@ -26,7 +26,7 @@
 #include "gdkiosview-private.h"
 
 /* GTK draws into one view, which fills the window of the app except for what
- * the clock, the Dynamic Island and the home indicator cover. The app has to
+ * the clock, the Dynamic Island, the home indicator and the keyboard cover. The app has to
  * have a window with a root view controller before gtk_init(). */
 static GdkIOSView *root_view;
 static UIView *top_strip;
@@ -62,7 +62,7 @@ _gdk_ios_root_attach (void)
   [parent addSubview:root_view];
   [NSLayoutConstraint activateConstraints:@[
     [root_view.topAnchor constraintEqualToAnchor:parent.safeAreaLayoutGuide.topAnchor],
-    [root_view.bottomAnchor constraintEqualToAnchor:parent.safeAreaLayoutGuide.bottomAnchor],
+    [root_view.bottomAnchor constraintEqualToAnchor:parent.keyboardLayoutGuide.topAnchor],
     [root_view.leadingAnchor constraintEqualToAnchor:parent.safeAreaLayoutGuide.leadingAnchor],
     [root_view.trailingAnchor constraintEqualToAnchor:parent.safeAreaLayoutGuide.trailingAnchor],
     [top_strip.topAnchor constraintEqualToAnchor:parent.topAnchor],

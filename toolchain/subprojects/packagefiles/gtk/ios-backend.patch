@@ -70,6 +70,43 @@
    if (!picker)
      picker = gtk_color_picker_quartz_new ();
  #elif defined (G_OS_WIN32)
+--- a/gtk/gtkimmodule.c
++++ b/gtk/gtkimmodule.c
+@@ -62,6 +62,10 @@
+ #include "gtkimcontextquartzprivate.h"
+ #endif
+ 
++#ifdef GDK_WINDOWING_IOS
++#include "gtkimcontextiosprivate.h"
++#endif
++
+ #ifdef GDK_WINDOWING_ANDROID
+ #include "gtkimcontextandroidprivate.h"
+ #endif
+@@ -143,6 +147,13 @@
+     return FALSE;
+ #endif
+ 
++  if (g_strcmp0 (context_id, "ios") == 0)
++#ifdef GDK_WINDOWING_IOS
++    return TRUE;
++#else
++    return FALSE;
++#endif
++
+   if (g_strcmp0 (context_id, "android") == 0)
+ #ifdef GDK_WINDOWING_ANDROID
+     return GDK_IS_ANDROID_DISPLAY (display);
+@@ -295,6 +306,9 @@
+ #endif
+ #ifdef GDK_WINDOWING_MACOS
+   g_type_ensure (gtk_im_context_quartz_get_type ());
++#endif
++#ifdef GDK_WINDOWING_IOS
++  g_type_ensure (gtk_im_context_ios_get_type ());
+ #endif
+ #ifdef GDK_WINDOWING_ANDROID
+   g_type_ensure (gtk_im_context_android_get_type ());
 --- a/gtk/gtkprivate.c
 +++ b/gtk/gtkprivate.c
 @@ -33,7 +33,7 @@
@@ -88,9 +125,9 @@
  endif
  
 +if ios_enabled
-+  gtk_sources += files('gtkios.c')
++  gtk_sources += files('gtkimcontextios.c', 'gtkios.c')
 +  gtk_cargs += ['-xobjective-c']
-+  gtk_deps += [dependency('appleframeworks', modules: ['Foundation'])]
++  gtk_deps += [dependency('appleframeworks', modules: ['Foundation', 'UIKit'])]
 +endif
 +
  if pangoft_dep.found()

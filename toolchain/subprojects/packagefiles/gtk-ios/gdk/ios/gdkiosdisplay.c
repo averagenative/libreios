@@ -23,9 +23,12 @@
 #include "config.h"
 #include "gdkconfig.h"
 
+#import <UIKit/UIKit.h>
+
 #include "gdkdebugprivate.h"
 
 #include "gdkioscairocontext-private.h"
+#include "gdkiosclipboard-private.h"
 #include "gdkiosdevice-private.h"
 #include "gdkiosdisplay-private.h"
 #include "gdkiosroot-private.h"
@@ -344,6 +347,37 @@ _gdk_ios_display_bounds_changed (void)
     gdk_surface_request_layout (GDK_SURFACE (l->data));
 }
 
+static void
+set_suspended (GdkIOSDisplay *self,
+               gboolean       suspended)
+{
+  for (GList *l = self->toplevels; l != NULL; l = l->next)
+    gdk_synthesize_surface_state (GDK_SURFACE (l->data),
+                                  suspended ? 0 : GDK_TOPLEVEL_STATE_SUSPENDED,
+                                  suspended ? GDK_TOPLEVEL_STATE_SUSPENDED : 0);
+
+  /* The app stops soon after this returns, so let the program know now. */
+  if (suspended)
+    for (int i = 0; i < 20 && g_main_context_iteration (NULL, FALSE); i++)
+      ;
+}
+
+/* The display lives as long as the app: the observers are never removed. */
+static void
+watch_app_state (GdkIOSDisplay *self)
+{
+  NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+
+  [center addObserverForName:UIApplicationDidEnterBackgroundNotification
+                      object:nil
+                       queue:nil
+                  usingBlock:^(NSNotification *note) { set_suspended (self, TRUE); }];
+  [center addObserverForName:UIApplicationWillEnterForegroundNotification
+                      object:nil
+                       queue:nil
+                  usingBlock:^(NSNotification *note) { set_suspended (self, FALSE); }];
+}
+
 GdkDisplay *
 _gdk_ios_display_open (const char *display_name)
 {
@@ -380,6 +414,9 @@ _gdk_ios_display_open (const char *display_name)
   /* Vulkan is MoltenVK over Metal here, and there is no OpenGL */
   gdk_display_set_prefer_vulkan (GDK_DISPLAY (self), TRUE);
 #endif
+
+  GDK_DISPLAY (self)->clipboard = _gdk_ios_clipboard_new (GDK_DISPLAY (self));
+  watch_app_state (self);
 
   g_signal_emit_by_name (self, "opened");
 

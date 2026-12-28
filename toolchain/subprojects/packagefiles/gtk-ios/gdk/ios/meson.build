@@ -1,6 +1,7 @@
 # The iOS backend of LibreiOS; see the notes in each file.
 gdk_ios_sources = files([
   'gdkioscairocontext.c',
+  'gdkiosclipboard.c',
   'gdkiosdevice.c',
   'gdkiosdisplay.c',
   'gdkiosevents.c',
@@ -11,6 +12,7 @@ gdk_ios_sources = files([
   'gdkiosroot.c',
   'gdkiosseat.c',
   'gdkiossurface.c',
+  'gdkiostextinput.c',
   'gdkiostoplevel.c',
   'gdkiosutils.c',
   'gdkiosview.c',

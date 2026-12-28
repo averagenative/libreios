@@ -29,10 +29,27 @@
 #include "gdkiosdisplay-private.h"
 #include "gdkiosevents-private.h"
 #include "gdkioskeysyms-private.h"
+#include "gdkiostextinput-private.h"
 #include "gdkiosview-private.h"
 
 /* Input of the view that fills the window: each finger is a touch sequence;
  * a mouse or trackpad is a pointer; a hardware keyboard gives keys. */
+
+/* UIKit makes text of KEY for the text input, with the layout and the dead
+ * keys of the keyboard. All others, and shortcuts, are for GTK. */
+static BOOL
+is_typing (UIKey *key)
+{
+  unichar c = key.characters.length > 0 ? [key.characters characterAtIndex:0] : 0;
+
+  if (!_gdk_ios_text_input_is_active () ||
+      (key.modifierFlags & (UIKeyModifierControl | UIKeyModifierCommand)) != 0)
+    return NO;
+  /* a dead key has no character yet; function keys have a long name */
+  return key.characters.length == 0 ? key.keyCode < UIKeyboardHIDUsageKeyboardCapsLock
+                                    : key.characters.length < 3 && c >= ' ' && c != 0x7f &&
+                                      !(c >= 0xf700 && c <= 0xf8ff);
+}
 
 @implementation GdkIOSView
 
@@ -140,7 +157,7 @@
 
   for (UIPress *press in presses)
     {
-      if (press.key != nil)
+      if (press.key != nil && !is_typing (press.key))
         {
           guint keycode = (guint) press.key.keyCode;
           guint keyval = _gdk_ios_keysyms_get_keyval (press.key);
@@ -162,7 +179,7 @@
 
   for (UIPress *press in presses)
     {
-      if (press.key != nil)
+      if (press.key != nil && !is_typing (press.key))
         {
           guint keycode = (guint) press.key.keyCode;
           guint keyval = _gdk_ios_keysyms_get_keyval (press.key);

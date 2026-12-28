@@ -327,6 +327,8 @@ get_ending (const guchar *data,
 - (void)seek:(gint64)timestamp
 {
   self.seeks++;
+  /* while paused, it is only done when somebody asks for the picture */
+  [self look];
   [self.player seekToTime:CMTimeMake (timestamp, G_USEC_PER_SEC)
           toleranceBefore:kCMTimeZero toleranceAfter:kCMTimeZero
         completionHandler:^(BOOL finished) {
@@ -370,7 +372,7 @@ get_ending (const guchar *data,
       if (ABS (now - gtk_media_stream_get_timestamp (stream)) >= G_USEC_PER_SEC / 10)
         gtk_media_stream_update (stream, now);
     }
-  if (!playing && (self.waiting == 0 || --self.waiting == 0))
+  if (!playing && self.seeks == 0 && (self.waiting == 0 || --self.waiting == 0))
     self.link.paused = YES;
   g_object_unref (stream);
 }

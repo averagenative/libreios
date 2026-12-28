@@ -135,6 +135,7 @@ What works, tested in the simulator:
 - links, and `GtkFileLauncher`, which shows the file with a button to share it
 - selecting with two taps or by holding, and cut, copy and paste from the menu of
   iOS, also of pictures and files, to and from other apps
+- `GtkVideo` and `GtkMediaFile`, for what iOS can play, as H.264 with AAC
 - `GNotification`, with its buttons; a touch also starts an app that has ended.
   iOS asks for the permission at the first one
 - TLS in GIO: add `dependency('libreios-tls', required: false)` to the program's
@@ -159,7 +160,7 @@ What does not, or is not tested yet:
 - Chinese typing, dictation
 - the pickers with iCloud Drive
 - push messages
-- VoiceOver, video and sound
+- VoiceOver, recording sound, and video beside the sound of another app
 
 iOS asks before the app gets what another app copied, except for a paste from the
 menu of a text.

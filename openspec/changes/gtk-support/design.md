@@ -378,3 +378,13 @@ All in the simulator; the phone is still to do.
   holding there often did nothing; other apps have none either.
 - The theme's handles were nearly invisible on dark. Cursor, selection and handles
   are now blue in both; a program can change them in its CSS.
+
+## Results: video
+
+- `GtkIOSMediaFile` plays with `AVPlayer`. Tested in the simulator: playing,
+  stopping, the slider, the end, repeating, a film that was filmed upright, and a
+  file that is no film. Sound is still to be heard on the phone.
+- Each picture is copied once into a texture, at most 1920 pixels wide or high.
+- A stopped player ends a seek only when its video output is asked for a picture.
+- Resources and streams are copied into a temporary file; iOS plays only files
+  and addresses.

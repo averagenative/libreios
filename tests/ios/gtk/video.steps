@@ -14,7 +14,20 @@ screenshot start
 tap 201 460
 expect state.media-playing = yes
 expect state.media-ms > 1000
-screenshot playing
+# a tap shows the controls: stop, then a place on the slider
+tap 201 300
+wait 0.5
+tap 18 822
+expect state.media-playing = no
+tap 201 300
+wait 0.5
+tap 260 822
+expect state.media-ms > 4000
+expect state.media-playing = no
+wait 1
+screenshot moved
+tap 201 460
+expect state.media-playing = yes
 expect state.media-ended = yes
 expect state.media-playing = no
 tap 201 460

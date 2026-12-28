@@ -747,6 +747,14 @@ on_video(
 
 		stream = gtk_media_file_new_for_input_stream(text);
 		g_object_unref(text);
+	} else if (g_getenv("GTK_DEMO_VIDEO") != NULL) {
+		/* any file or address, again and again */
+		GFile *file = g_file_new_for_commandline_arg(g_getenv("GTK_DEMO_VIDEO"));
+
+		stream = gtk_media_file_new_for_file(file);
+		gtk_video_set_loop(GTK_VIDEO(video), TRUE);
+		gtk_media_stream_play(stream);
+		g_object_unref(file);
 	} else {
 		stream = gtk_media_file_new_for_resource("/org/libreios/gtkdemo/clip.mp4");
 	}

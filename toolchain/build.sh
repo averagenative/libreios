@@ -29,23 +29,37 @@ fetch_certificates() {
 }
 
 setup_target() {
-	local target=$1 build=$out/build/$1 cross=()
+	local target=$1 build=$out/build/$1 options=()
 	[[ -f $build/build.ninja ]] && return
-	if [[ $target != host ]]; then
-		cross=(--cross-file "$out/pkgconfig.ini"
+	if [[ $target == host ]]; then
+		options=(--native-file "$here/host.ini")
+	else
+		options=(--cross-file "$out/pkgconfig.ini"
 			--cross-file "$here/../shell/cross/$target.ini"
 			--cross-file "$here/../shell/cross/ios.ini")
 	fi
 	# no library of Homebrew can satisfy a dependency
 	PKG_CONFIG_LIBDIR=$out/no-pkgconfig PKG_CONFIG_PATH='' \
 		meson setup "$build" "$here" --prefix "$out/prefix/$target" --libdir lib \
-		${cross[@]+"${cross[@]}"}
+		"${options[@]}"
 }
 
 build_target() {
 	local target=$1
 	meson compile -C "$out/build/$target" -j "${LIBREIOS_JOBS:-$jobs}" --ninja-args=-k,0
 	meson install -C "$out/build/$target" --quiet
+}
+
+configure_target() {
+	printf 'configure %s\n' "$1"
+	setup_target "$1" >"$out/build/$1-setup.log" 2>&1 ||
+		die "configuring $1 failed; see $out/build/$1-setup.log"
+}
+
+compile_target() {
+	printf 'build %s\n' "$1"
+	build_target "$1" >"$out/build/$1.log" 2>&1 ||
+		die "building $1 failed; see $out/build/$1.log"
 }
 
 main() {
@@ -65,16 +79,19 @@ main() {
 	command -v pkg-config >/dev/null || die "pkg-config is not installed (brew install pkgconf)"
 	printf "[properties]\npkg_config_libdir = ['%s']\n" "$out/no-pkgconfig" >"$out/pkgconfig.ini"
 	fetch_certificates
+	# iOS is configured with the tools of this Mac's GLib, so those come first
+	for target in "${targets[@]}"; do
+		if [[ $target == host ]]; then
+			configure_target host
+			compile_target host
+		fi
+	done
 	# downloads share one directory: configure one target after the other
 	for target in "${targets[@]}"; do
-		printf 'configure %s\n' "$target"
-		setup_target "$target" >"$out/build/$target-setup.log" 2>&1 ||
-			die "configuring $target failed; see $out/build/$target-setup.log"
+		[[ $target == host ]] || configure_target "$target"
 	done
 	for target in "${targets[@]}"; do
-		printf 'build %s\n' "$target"
-		build_target "$target" >"$out/build/$target.log" 2>&1 ||
-			die "building $target failed; see $out/build/$target.log"
+		[[ $target == host ]] || compile_target "$target"
 	done
 }
 

@@ -93,6 +93,14 @@ web:
 - Before a program uses Face ID, say what for in `app.face_id`, one sentence.
 - iOS stops an app in the background, and its program with it.
 
+## Planned: GTK apps
+
+LibreDroid packs GTK apps because GTK has an Android backend. It has none for
+iOS, so that part has to be written first. A small test decides whether it goes
+on: one GTK window with a button and a text box, in the simulator. After that
+come drawing with Metal, touch, the keyboard with autocorrect, the clipboard,
+file and photo pickers, and VoiceOver, best done in GTK itself.
+
 ## Licence
 
 AGPL-3.0-or-later; see `LICENSE`. Each library that the toolchain builds has

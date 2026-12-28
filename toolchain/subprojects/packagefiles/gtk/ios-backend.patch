@@ -666,6 +666,329 @@
                                 VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
  
    return GSK_GPU_IMAGE (self);
+--- a/gtk/a11y/gtkaccesskitcontext.c
++++ b/gtk/a11y/gtkaccesskitcontext.c
+@@ -42,6 +42,7 @@
+ #include "gtktextbufferprivate.h"
+ #include "gtktextiterprivate.h"
+ #include "gtktypebuiltins.h"
++#include "gtkviewport.h"
+ #include "gtkwidgetprivate.h"
+ #include "gtkwindow.h"
+ 
+@@ -688,7 +689,48 @@
+   return self->id;
+ }
+ 
++#ifdef GDK_WINDOWING_IOS
++/* A long list is larger than what is seen of it. With the visible part as its
++ * bounds, AccessKit leaves out the rows beyond, except for the next ones. */
+ static void
++clip_to_scrolled_window (GtkAccessible  *accessible,
++                         accesskit_node *node,
++                         accesskit_rect *bounds)
++{
++  GtkWidget *scrolled;
++  graphene_rect_t own, visible;
++
++  if (!GTK_IS_WIDGET (accessible))
++    return;
++
++  if (GTK_IS_SCROLLED_WINDOW (accessible))
++    {
++      accesskit_node_set_clips_children (node);
++      return;
++    }
++
++  /* only what the scrolling itself moves hears of it */
++  scrolled = gtk_widget_get_parent (GTK_WIDGET (accessible));
++  if (GTK_IS_VIEWPORT (scrolled))
++    scrolled = gtk_widget_get_parent (scrolled);
++  if (!GTK_IS_SCROLLED_WINDOW (scrolled) ||
++      !gtk_widget_compute_bounds (scrolled, GTK_WIDGET (accessible), &visible))
++    return;
++
++  graphene_rect_init (&own, 0, 0, bounds->x1, bounds->y1);
++  if ((own.size.height > visible.size.height || own.size.width > visible.size.width) &&
++      graphene_rect_intersection (&own, &visible, &visible))
++    {
++      bounds->x0 = visible.origin.x;
++      bounds->y0 = visible.origin.y;
++      bounds->x1 = visible.origin.x + visible.size.width;
++      bounds->y1 = visible.origin.y + visible.size.height;
++      accesskit_node_set_clips_children (node);
++    }
++}
++#endif
++
++static void
+ set_bounds (GtkAccessible *accessible, accesskit_node *node)
+ {
+   int x, y, width, height;
+@@ -699,6 +741,10 @@
+       accesskit_affine transform;
+       accesskit_rect bounds = {0, 0, width, height};
+ 
++#ifdef GDK_WINDOWING_IOS
++      clip_to_scrolled_window (accessible, node, &bounds);
++#endif
++
+       if (GTK_IS_ROOT (accessible) && GTK_IS_NATIVE (accessible))
+         {
+           GdkSurface *surface = gtk_native_get_surface (GTK_NATIVE (accessible));
+@@ -992,7 +1038,34 @@
+   return FALSE;
+ }
+ 
++#ifdef GDK_WINDOWING_IOS
++/* names NODE after the labels in ACCESSIBLE */
+ static void
++push_labels (accesskit_node *node,
++             GtkAccessible  *accessible)
++{
++  GtkAccessible *child = gtk_accessible_get_first_accessible_child (accessible);
++
++  while (child)
++    {
++      GtkAccessible *next = gtk_accessible_get_next_accessible_sibling (child);
++      GtkATContext *ctx = gtk_accessible_get_at_context (child);
++
++      if (gtk_at_context_get_accessible_role (ctx) == GTK_ACCESSIBLE_ROLE_LABEL)
++        {
++          gtk_at_context_realize (ctx);
++          accesskit_node_push_labelled_by (node, GTK_ACCESSKIT_CONTEXT (ctx)->id);
++        }
++      else
++        push_labels (node, child);
++      g_object_unref (ctx);
++      g_object_unref (child);
++      child = next;
++    }
++}
++#endif
++
++static void
+ set_bounds_from_pango (accesskit_node *node,
+                        PangoRectangle *pango_rect,
+                        double          offset_x,
+@@ -1119,14 +1192,13 @@
+                   int *log_widths = g_new0 (int, item->num_chars);
+                   GArray *char_lengths =
+                     g_array_new (FALSE, FALSE, sizeof (uint8_t));
+-                  GArray *word_lengths =
++                  GArray *word_starts =
+                     g_array_new (FALSE, FALSE, sizeof (uint8_t));
+                   GArray *char_positions =
+                     g_array_new (FALSE, FALSE, sizeof (float));
+                   GArray *char_widths =
+                     g_array_new (FALSE, FALSE, sizeof (float));
+                   guint run_start_usv_offset = usv_offset;
+-                  guint last_word_start_char_offset = 0;
+                   guint char_count = 0;
+                   float char_pos = 0.0f;
+ 
+@@ -1193,14 +1265,11 @@
+                         {
+                           float width = 0.0f;
+ 
+-                          if (log_attrs[usv_offset].is_word_start &&
+-                              (char_count > last_word_start_char_offset))
++                          if (log_attrs[usv_offset].is_word_start && char_count <= G_MAXUINT8)
+                             {
+-                              uint8_t word_len =
+-                                char_count - last_word_start_char_offset;
++                              uint8_t word_start = char_count;
+ 
+-                              g_array_append_val (word_lengths, word_len);
+-                              last_word_start_char_offset = char_count;
++                              g_array_append_val (word_starts, word_start);
+                             }
+ 
+                           do
+@@ -1224,22 +1293,14 @@
+                       char_count++;
+                     }
+ 
+-                  if (char_count > last_word_start_char_offset)
+-                    {
+-                      uint8_t word_len =
+-                        char_count - last_word_start_char_offset;
+-
+-                      g_array_append_val (word_lengths, word_len);
+-                    }
+-
+                   accesskit_node_set_character_lengths (node,
+                                                         char_lengths->len,
+                                                         (uint8_t *) char_lengths->data);
+                   g_array_unref (char_lengths);
+-                  accesskit_node_set_word_lengths (node,
+-                                                   word_lengths->len,
+-                                                   (uint8_t *) word_lengths->data);
+-                  g_array_unref (word_lengths);
++                  accesskit_node_set_word_starts (node,
++                                                  word_starts->len,
++                                                  (uint8_t *) word_starts->data);
++                  g_array_unref (word_starts);
+                   accesskit_node_set_character_positions (node,
+                                                           char_positions->len,
+                                                           (float *) char_positions->data);
+@@ -1306,7 +1367,6 @@
+               accesskit_node_set_text_direction (node, dir);
+ 
+               accesskit_node_set_character_lengths (node, char_count, &char_len);
+-              accesskit_node_set_word_lengths (node, 1, &char_count);
+               accesskit_node_set_character_positions (node, char_count, &coord);
+               accesskit_node_set_character_widths (node, char_count, &coord);
+ 
+@@ -1531,7 +1591,13 @@
+    * to stay valid as long as the widget's set of enabled actions doesn't
+    * change between the two calls.
+    */
++#ifdef GDK_WINDOWING_IOS
++  /* VoiceOver takes a widget with actions for one element, and would not see
++   * what is in a window; and it would read out names as "window.close" */
++  if (FALSE)
++#else
+   if (GTK_IS_WIDGET (accessible))
++#endif
+     {
+       GtkWidget *widget = GTK_WIDGET (accessible);
+       GtkWidget *parent = gtk_widget_get_parent (widget);
+@@ -1798,6 +1864,22 @@
+       else
+         tooltip_text = NULL;
+ 
++#ifdef GDK_WINDOWING_IOS
++      /* VoiceOver reads a row as one element, by the labels in it */
++      if (!tooltip_text)
++        switch ((int) gtk_at_context_get_accessible_role (ctx))
++          {
++          case GTK_ACCESSIBLE_ROLE_LIST_ITEM:
++          case GTK_ACCESSIBLE_ROLE_OPTION:
++          case GTK_ACCESSIBLE_ROLE_ROW:
++          case GTK_ACCESSIBLE_ROLE_TREE_ITEM:
++            push_labels (node, accessible);
++            break;
++          default:
++            break;
++          }
++#endif
++
+       if (!tooltip_text && gtk_at_context_is_nested_button (ctx))
+         {
+           GtkAccessible *parent = gtk_accessible_get_accessible_parent (accessible);
+@@ -1816,6 +1898,9 @@
+       PangoLayout *layout = gtk_label_get_layout (label);
+       float x, y;
+ 
++      /* the label of a menu item is presentation, but names the item */
++      if (!gtk_at_context_has_accessible_property (ctx, GTK_ACCESSIBLE_PROPERTY_LABEL))
++        accesskit_node_set_label (node, gtk_label_get_text (label));
+       gtk_label_get_layout_location (label, &x, &y);
+       add_single_text_layout (self, update, node, layout, x, y);
+     }
+--- a/gtk/a11y/gtkaccesskitroot.c
++++ b/gtk/a11y/gtkaccesskitroot.c
+@@ -30,6 +30,8 @@
+ #include "win32/gdkwin32.h"
+ #elif defined(GDK_WINDOWING_MACOS)
+ #include "macos/gdkmacos.h"
++#elif defined(GDK_WINDOWING_IOS)
++#include "ios/gdkiossurface-private.h"
+ #endif
+ 
+ #include <accesskit.h>
+@@ -50,6 +52,8 @@
+   accesskit_windows_subclassing_adapter *adapter;
+ #elif defined(GDK_WINDOWING_MACOS)
+   accesskit_macos_subclassing_adapter *adapter;
++#elif defined(GDK_WINDOWING_IOS)
++  accesskit_ios_subclassing_adapter *adapter;
+ #elif defined(GDK_WINDOWING_WAYLAND) || defined(GDK_WINDOWING_X11)
+   accesskit_unix_adapter *adapter;
+ #endif
+@@ -78,6 +82,8 @@
+   g_clear_pointer (&self->adapter, accesskit_windows_subclassing_adapter_free);
+ #elif defined(GDK_WINDOWING_MACOS)
+   g_clear_pointer (&self->adapter, accesskit_macos_subclassing_adapter_free);
++#elif defined(GDK_WINDOWING_IOS)
++  g_clear_pointer (&self->adapter, accesskit_ios_subclassing_adapter_free);
+ #elif defined(GDK_WINDOWING_WAYLAND) || defined(GDK_WINDOWING_X11)
+   g_clear_pointer (&self->adapter, accesskit_unix_adapter_free);
+ #endif
+@@ -213,13 +219,13 @@
+   gtk_at_context_realize (root_ctx);
+   add_subtree_to_update (self, update, root);
+   root_id = gtk_accesskit_context_get_id (GTK_ACCESSKIT_CONTEXT (root_ctx));
+-  accesskit_tree_update_set_tree (update, accesskit_tree_new (root_id));
++  accesskit_tree_update_set_tree_info (update, accesskit_tree_info_new (root_id));
+   g_object_unref (root_ctx);
+ 
+   return update;
+ }
+ 
+-#if defined(GDK_WINDOWING_WIN32) || defined(GDK_WINDOWING_MACOS)
++#if defined(GDK_WINDOWING_WIN32) || defined(GDK_WINDOWING_MACOS) || defined(GDK_WINDOWING_IOS)
+ static accesskit_tree_update *
+ request_initial_tree_main_thread (void *data)
+ {
+@@ -246,6 +252,12 @@
+                                                           factory, self);
+   if (events)
+     accesskit_macos_queued_events_raise (events);
++#elif defined(GDK_WINDOWING_IOS)
++  accesskit_ios_queued_events *events =
++    accesskit_ios_subclassing_adapter_update_if_active (self->adapter,
++                                                        factory, self);
++  if (events)
++    accesskit_ios_queued_events_raise (events);
+ #elif defined(GDK_WINDOWING_WAYLAND) || defined(GDK_WINDOWING_X11)
+   accesskit_unix_adapter_update_if_active (self->adapter, factory, self);
+ #endif
+@@ -284,9 +296,9 @@
+ {
+   DoActionData *data = data_generic;
+ 
+-  if (data->request->target == (data->request->target & 0xffffffff))
++  if (data->request->target_node == (data->request->target_node & 0xffffffff))
+     {
+-      guint id = data->request->target & 0xffffffff;
++      guint id = data->request->target_node & 0xffffffff;
+       GtkAccessKitContext *accesskit_ctx =
+         g_hash_table_lookup (data->root->contexts, GUINT_TO_POINTER (id));
+ 
+@@ -310,7 +322,7 @@
+   g_idle_add_once (do_action_main_thread, main_thread_data);
+ }
+ 
+-#if defined(GDK_WINDOWING_WAYLAND) || defined(GDK_WINDOWING_X11)
++#if defined(GDK_WINDOWING_WAYLAND) || defined(GDK_WINDOWING_X11) || defined(GDK_WINDOWING_IOS)
+ static void
+ add_context_to_unrealize_queue (gpointer key,
+                                 gpointer value,
+@@ -355,7 +367,7 @@
+ gtk_accesskit_root_constructed (GObject *gobject)
+ {
+   GtkAccessKitRoot *self = GTK_ACCESSKIT_ROOT (gobject);
+-#if defined(GDK_WINDOWING_WIN32) || defined(GDK_WINDOWING_MACOS)
++#if defined(GDK_WINDOWING_WIN32) || defined(GDK_WINDOWING_MACOS) || defined(GDK_WINDOWING_IOS)
+   GdkSurface *surface = gtk_native_get_surface (GTK_NATIVE (self->root_widget));
+ #endif
+ #if defined(GDK_WINDOWING_MACOS)
+@@ -376,6 +388,13 @@
+     accesskit_macos_subclassing_adapter_for_window (window,
+                                                     request_initial_tree_main_thread,
+                                                     self, do_action, self);
++#elif defined(GDK_WINDOWING_IOS)
++  _gdk_ios_surface_attach_layer (GDK_IOS_SURFACE (surface));
++  self->adapter =
++    accesskit_ios_subclassing_adapter_new (GDK_IOS_SURFACE (surface)->view,
++                                           request_initial_tree_main_thread,
++                                           self, do_action, self,
++                                           deactivate_accessibility, self);
+ #elif defined(GDK_WINDOWING_WAYLAND) || defined(GDK_WINDOWING_X11)
+   self->adapter =
+     accesskit_unix_adapter_new (request_initial_tree_other_thread, self,
 --- a/gtk/compose/meson.build
 +++ b/gtk/compose/meson.build
 @@ -4,4 +4,5 @@
@@ -1287,6 +1610,21 @@
  
  static void
  gtk_text_view_selection_bubble_popup_set (GtkTextView *text_view)
+--- a/gtk/gtkwidget.c
++++ b/gtk/gtkwidget.c
+@@ -4399,6 +4399,12 @@
+   if (transform_changed && priv->parent)
+     gtk_widget_queue_draw (priv->parent);
+ 
++#ifdef GDK_WINDOWING_IOS
++  /* VoiceOver also has to know what scrolled */
++  if (transform_changed && !size_changed)
++    gtk_accessible_bounds_changed (GTK_ACCESSIBLE (widget));
++#endif
++
+ out:
+   gtk_widget_pop_verify_invariants (widget);
+ }
 --- a/gtk/gtkwindow.c
 +++ b/gtk/gtkwindow.c
 @@ -4002,6 +4002,11 @@
@@ -1426,6 +1764,15 @@
  else
    have_vulkan = false
    vulkan_pkg_found = false
+@@ -742,7 +751,7 @@
+   ])
+ cdata.set('HAVE_CLOUDPROVIDERS', cloudproviders_dep.found())
+ 
+-accesskit_dep = dependency('accesskit-c-0.18', required: get_option('accesskit').enabled())
++accesskit_dep = dependency('accesskit-c-0.24', required: get_option('accesskit').enabled())
+ 
+ cdata.set('HAVE_ACCESSKIT', accesskit_dep.found())
+ 
 @@ -913,9 +922,14 @@
  subdir('gsk')
  subdir('gtk')

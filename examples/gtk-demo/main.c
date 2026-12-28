@@ -856,6 +856,8 @@ on_activate(
 	g_menu_append(menu, "Video", "app.video");
 	g_menu_append(menu, "Broken film", "app.broken");
 	gtk_menu_button_set_icon_name(GTK_MENU_BUTTON(menu_button), "open-menu-symbolic");
+	/* VoiceOver reads it, as there is no text */
+	gtk_widget_set_tooltip_text(menu_button, "Menu");
 	gtk_menu_button_set_menu_model(GTK_MENU_BUTTON(menu_button), G_MENU_MODEL(menu));
 	g_object_unref(menu);
 	gtk_header_bar_pack_end(GTK_HEADER_BAR(header), menu_button);

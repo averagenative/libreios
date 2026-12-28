@@ -160,7 +160,13 @@ What does not, or is not tested yet:
 - Chinese typing, dictation
 - the pickers with iCloud Drive
 - push messages
-- VoiceOver, recording sound, and video beside the sound of another app
+- VoiceOver by ear: the names, kinds and places of the controls reach iOS, but
+  nobody has listened to it yet
+- recording sound, and video beside the sound of another app
+
+VoiceOver needs AccessKit, which is written in Rust: install rustup and the target
+that `toolchain/build.sh` names, before the first build. Without it, GTK apps work
+but are silent.
 
 iOS asks before the app gets what another app copied, except for a paste from the
 menu of a text.

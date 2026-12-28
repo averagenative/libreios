@@ -388,3 +388,17 @@ All in the simulator; the phone is still to do.
 - A stopped player ends a seek only when its video output is asked for a picture.
 - Resources and streams are copied into a temporary file; iOS plays only files
   and addresses.
+
+## Results: VoiceOver
+
+- accesskit-c 0.24.0 with its iOS adapter, one for the view of each GTK window.
+  GTK 4.24 asks for 0.18: three calls had to change.
+- `tests/ios/gtk/names.steps` finds and presses a button, a menu and its entry by
+  name. Not yet heard with VoiceOver itself, and typing with it is not connected.
+- iOS sees an element with actions as one, without what is in it. GTK lists its
+  internal actions, as `window.close`, on windows; they are left out on iOS.
+- A list row is named after the labels in it, and a label always has its text:
+  that of a menu entry had none.
+- A list of 1000 rows took iOS 3 seconds to walk through. GTK now tells which part
+  of it is seen, and only those rows and the next are there.
+- Rust is optional. Homebrew's cannot build for iOS, so rustup's comes first.

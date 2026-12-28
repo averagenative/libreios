@@ -10,6 +10,7 @@ An app contains only the libraries that its program links.
 
 | library | version | licence | origin |
 | --- | --- | --- | --- |
+| accesskit-c | 0.24.0 | MIT or Apache-2.0 | github.com/AccessKit; patched |
 | GTK | 4.24.1 | LGPL-2.1-or-later | gnome.org; patched, with an iOS backend |
 | libadwaita | 1.10.0 | LGPL-2.1-or-later | gnome.org; patched |
 | ministream | 0.99.1 | LGPL-2.1-or-later | inside libadwaita |

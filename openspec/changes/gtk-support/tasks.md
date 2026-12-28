@@ -70,7 +70,7 @@ version. "Sim" is the simulator; "phone" is a real iPhone.
 
 ## 9. VoiceOver
 
-- [ ] 9.1 Build accesskit-c with iOS adapters, and move GTK's AccessKit code to that release; check that the demo builds with and without it
+- [x] 9.1 Build accesskit-c with iOS adapters, and move GTK's AccessKit code to that release; check that the demo builds with and without it
 - [ ] 9.2 Connect the adapter to the window; check names, roles, values and order in the accessibility tree with XCUITest, and change the older tests to find controls by name
 - [ ] 9.3 Text entry, switches and lists; check by hand with VoiceOver on the phone
 - [x] 9.4 Follow the iPhone's text size; check at the largest standard size

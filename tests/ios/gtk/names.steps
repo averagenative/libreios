@@ -1,0 +1,19 @@
+# examples/gtk-demo on an iPhone 16 Pro: what VoiceOver gets, found by name and
+# not by place
+app org.libreios.gtkdemo
+state-file Library/Application Support/data/share/state.ini
+launch
+expect state.window = shown
+wait 1
+touch Click me
+expect state.clicks = 1
+# only the rows on the screen are there, also after scrolling
+drag 200 780 200 420
+expect state.scroll > 200
+wait 1
+touch Row 40
+touch Menu
+wait 1
+touch Form
+expect state.page = form
+wait 1

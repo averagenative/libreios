@@ -1,0 +1,9 @@
+[wrap-file]
+directory = accesskit-c-0.24.0
+source_url = https://github.com/AccessKit/accesskit-c/archive/refs/tags/0.24.0.tar.gz
+source_filename = accesskit-c-0.24.0.tar.gz
+source_hash = 1baceb14b3f99f06f6212e8138d96af1f5e1c1a0baf862cb074a76efcc8c03c8
+diff_files = accesskit-c/ios.patch
+
+[provide]
+dependency_names = accesskit-c-0.24

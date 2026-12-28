@@ -50,6 +50,20 @@ build_shader_compiler() {
 # meson again.
 export PKG_CONFIG_LIBDIR=$out/no-pkgconfig PKG_CONFIG_PATH=
 
+# VoiceOver needs AccessKit, which is written in Rust. Homebrew's Rust cannot
+# build for iOS, rustup's can. Without it GTK apps have no VoiceOver.
+export PATH=$HOME/.cargo/bin:$PATH
+has_rust() {
+	local triple
+	triple=$(sed -n "s/^triplet = '\(.*\)'/\1/p" "$here/../shell/cross/$1.ini")
+	if [[ -d $(rustc --print sysroot 2>/dev/null)/lib/rustlib/$triple/lib ]]; then
+		echo enabled
+	else
+		printf 'no VoiceOver for %s: install rustup, then "rustup target add %s"\n' "$1" "$triple" >&2
+		echo disabled
+	fi
+}
+
 setup_target() {
 	local target=$1 build=$out/build/$1 options=()
 	[[ -f $build/build.ninja ]] && return
@@ -58,7 +72,8 @@ setup_target() {
 	else
 		options=(--cross-file "$out/pkgconfig.ini"
 			--cross-file "$here/../shell/cross/$target.ini"
-			--cross-file "$here/../shell/cross/ios.ini")
+			--cross-file "$here/../shell/cross/ios.ini"
+			"-Dgtk:accesskit=$(has_rust "$target")")
 	fi
 	meson setup "$build" "$here" --prefix "$out/prefix/$target" --libdir lib \
 		"${options[@]}"

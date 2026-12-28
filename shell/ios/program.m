@@ -24,8 +24,19 @@ set_language(void)
 
 	if (getenv("LANG") != NULL)
 		return;
-	for (NSString *name in NSLocale.preferredLanguages)
-		[codes addObject:[NSLocale localeWithLocaleIdentifier:name].languageCode ?: @"en"];
+	for (NSString *name in NSLocale.preferredLanguages) {
+		NSLocale *locale = [NSLocale localeWithLocaleIdentifier:name];
+		NSString *code = locale.languageCode ?: @"en", *region = locale.countryCode;
+
+		/* the translations know the scripts of Chinese by a country */
+		if ([code isEqualToString:@"zh"] && ![region isEqualToString:@"HK"])
+			region = [name hasPrefix:@"zh-Hant"] ? @"TW" : @"CN";
+		if (region != nil)
+			[codes addObject:[NSString stringWithFormat:@"%@_%@", code, region]];
+		if ([region isEqualToString:@"HK"] && [code isEqualToString:@"zh"])
+			[codes addObject:@"zh_TW"];
+		[codes addObject:code];
+	}
 	setenv("LANGUAGE", [codes componentsJoinedByString:@":"].UTF8String, 0);
 	for (NSString *name in @[[NSString stringWithFormat:@"%@_%@.UTF-8", language.languageCode, country],
 		[NSString stringWithFormat:@"%@_%@.UTF-8", language.languageCode, language.countryCode ?: @"US"],

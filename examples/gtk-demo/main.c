@@ -6,7 +6,9 @@
 /* main.c - a GTK program with one of each thing that a phone app needs. It
  * writes what happened to state.ini in its data directory, for the tests. */
 
+#include <glib/gi18n.h>
 #include <gtk/gtk.h>
+#include <locale.h>
 
 static GKeyFile *state;
 
@@ -772,7 +774,7 @@ on_activate(
 	GtkWidget *menu_button = gtk_menu_button_new();
 	GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 12);
 	GtkWidget *label = gtk_label_new("Hello \342\200\224 \331\205\330\261\330\255\330\250\330\247 \344\275\240\345\245\275 \360\237\230\200");
-	GtkWidget *button = gtk_button_new_with_label("Click me");
+	GtkWidget *button = gtk_button_new_with_label(_("Click me"));
 	GtkWidget *entry = gtk_entry_new();
 	GtkWidget *area = gtk_drawing_area_new();
 	GtkWidget *text_scrolled = gtk_scrolled_window_new();
@@ -784,7 +786,7 @@ on_activate(
 
 	(void)user_data;
 	g_menu_append(menu, "Ask", "app.dialog");
-	g_menu_append(menu, "Quit", "app.quit");
+	g_menu_append(menu, _("Quit"), "app.quit");
 	g_menu_append(menu, "Form", "app.form");
 	g_menu_append(menu, "Open", "app.open");
 	g_menu_append(menu, "Save", "app.save");
@@ -841,6 +843,8 @@ on_activate(
 	on_setting(gtk_settings_get_default(), NULL, NULL);
 	note("language", pango_language_to_string(gtk_get_default_language()));
 	note("direction", gtk_widget_get_default_direction() == GTK_TEXT_DIR_RTL ? "rtl" : "ltr");
+	note("click-label", _("Click me"));
+	note("gtk-text", g_dgettext("gtk40", "_Cancel"));
 	note("window", "shown");
 	/* opens the form at its last field, to look at the cursor blinking */
 	if (g_getenv("GTK_DEMO_FORM") != NULL)
@@ -885,6 +889,10 @@ main(
 	GtkApplication *app;
 	int status;
 
+	setlocale(LC_ALL, "");
+	bindtextdomain("gtk-demo", "/usr/share/locale");
+	bind_textdomain_codeset("gtk-demo", "UTF-8");
+	textdomain("gtk-demo");
 	state = g_key_file_new();
 	app = gtk_application_new("org.libreios.gtkdemo", G_APPLICATION_DEFAULT_FLAGS);
 	g_action_map_add_action_entries(G_ACTION_MAP(app), actions, G_N_ELEMENTS(actions), app);

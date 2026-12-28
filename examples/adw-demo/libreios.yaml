@@ -3,6 +3,7 @@ app:
   name: Adwaita demo
   id: org.libreios.adwdemo
   version: 0.1.0
+  languages: [ar, de, ja, zh_CN]
 kind: gtk
 build:
   system: meson

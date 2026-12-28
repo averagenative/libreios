@@ -29,7 +29,7 @@ An app contains only the libraries that its program links.
 | libtiff | 4.7.0 | libtiff | osgeo.org |
 | libffi | 3.5.2 | MIT | github.com/libffi |
 | PCRE2 | 10.46 | BSD-3-Clause with PCRE2 exception | github.com/PCRE2Project; patched |
-| proxy-libintl | 0.5 | LGPL-2.0-or-later | github.com/frida |
+| proxy-libintl | 0.5 | LGPL-2.0-or-later | github.com/frida; patched, reads translations |
 | json-glib | 1.10.8 | LGPL-2.1-or-later | gnome.org |
 | libsoup | 3.8.1 | LGPL-2.0-or-later | gnome.org |
 | glib-networking | 2.90.1 | LGPL-2.1-or-later, with an exception for OpenSSL | gnome.org |

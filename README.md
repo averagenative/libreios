@@ -94,6 +94,9 @@ web:
   `libreios_tls_init()` from `<libreios-tls.h>` first in `main()`.
 - When the program prints its address, with a login token for example, set
   `web.open: printed`. The shell opens that address and keeps it out of the log.
+- GTK's own texts are in English unless `app.languages` lists more languages, as
+  `[de, pt_BR, zh_CN]`. Those that the program's
+  Meson build makes with `i18n.gettext()` come along; that needs `msgfmt`.
 - An app turns with the phone. To keep one direction, set `app.orientation` to
   `portrait` or `landscape`.
 - Before a program uses Face ID, say what for in `app.face_id`, one sentence.

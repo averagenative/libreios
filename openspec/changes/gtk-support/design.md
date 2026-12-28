@@ -356,3 +356,11 @@ All in the simulator; the phone is still to do.
   16.7 ms, 6.2 ms of work. One frame of 380 ms, at the first start.
 - A real iPhone has no locale files, unlike the simulator, so `LANG` cannot be
   set there. Pango then took "UTF-8" for the language; it now asks iOS.
+
+## Results: translations
+
+- iOS has no libintl, and proxy-libintl only gives the English text back. It now
+  has a reader of `.mo` files, `catalog.c`. It gave the same as Python's gettext
+  for all 280706 texts and plurals of the libraries, in 126 languages.
+- All languages would be 25 MB, so the project file lists the ones to pack; four
+  are 1.1 MB.

@@ -334,6 +334,9 @@ compare(
 		/* what an earlier run wrote must not pass a test */
 		[NSFileManager.defaultManager removeItemAtPath:
 			[self.container stringByAppendingPathComponent:self.stateFile] error:NULL];
+		/* launch de: with the phone in German */
+		self.app.launchArguments = rest.length > 0 ?
+			@[@"-AppleLanguages", [NSString stringWithFormat:@"(%@)", rest]] : @[];
 		[self.app launch];
 		self.running = YES;
 	} else if ([verb isEqualToString:@"end"]) {

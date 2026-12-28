@@ -3,6 +3,7 @@ app:
   name: GTK demo
   id: org.libreios.gtkdemo
   version: 0.1.0
+  languages: [ar, de, ja, zh_CN]
 kind: gtk
 build:
   system: meson

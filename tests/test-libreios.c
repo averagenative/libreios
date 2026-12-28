@@ -76,13 +76,14 @@ test_orientation(void)
 	g_assert_null(strstr(text, "UIRequiresFullScreen"));
 	g_free(text);
 	li_config_free(config);
-	config = load("app: {name: A, id: org.example.app, version: 1.2.3, orientation: portrait}\n"
+	config = load("app: {name: A, id: org.example.app, version: 1.2.3, orientation: portrait, languages: [de, zh_CN, pt_BR]}\n"
 		"kind: gtk\nbuild: {system: make, target: out/app}\n", &error);
 	g_assert_no_error(error);
 	text = li_info_plist(config, "iphonesimulator-x86_64");
 	g_assert_nonnull(strstr(text, "OrientationPortrait<"));
 	g_assert_null(strstr(text, "OrientationLandscape"));
 	g_assert_nonnull(strstr(text, "UIRequiresFullScreen"));
+	g_assert_nonnull(strstr(text, "<string>en</string><string>de</string><string>zh-Hans</string><string>pt-BR</string>"));
 	g_free(text);
 	li_config_free(config);
 }
@@ -96,6 +97,7 @@ test_refused(void)
 	} cases[] = {
 		{ APP "mode: local\n", "build needs" },
 		{ "app: {name: A, id: org.example.app, version: 1.2.3, orientation: up}\n", "portrait or landscape" },
+		{ "app: {name: A, id: org.example.app, version: 1.2.3, languages: [German]}\n", "like de" },
 		{ LOCAL "colour: red\n", "unknown key: colour" },
 		{ LOCAL "server: {address: 'https://x.org'}\n", "only for mode: server" },
 		{ APP "mode: server\nserver: {address: 'http://x.org'}\n", "https://" },

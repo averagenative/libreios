@@ -141,6 +141,7 @@ li_info_plist(
 {
 	const Target *found = find_target(target);
 	GString *text = plist_new();
+	guint i;
 
 	plist_string(text, "CFBundleDevelopmentRegion", "en");
 	plist_string(text, "CFBundleDisplayName", config->name);
@@ -169,6 +170,20 @@ li_info_plist(
 	/* an iPad app beside others must take every direction */
 	if (config->orientation != NULL)
 		g_string_append(text, "\t<key>UIRequiresFullScreen</key><true/>\n");
+	/* also for what iOS shows, as the buttons of the file picker */
+	if (config->languages->len > 0) {
+		g_string_append(text, "\t<key>CFBundleLocalizations</key><array><string>en</string>");
+		for (i = 0; i < config->languages->len; i++) {
+			const gchar *language = g_ptr_array_index(config->languages, i);
+			gchar *tag = g_str_equal(language, "zh_CN") ? g_strdup("zh-Hans") :
+				g_str_equal(language, "zh_TW") ? g_strdup("zh-Hant") :
+				g_strdelimit(g_strndup(language, strcspn(language, "@")), "_", '-');
+
+			g_string_append_printf(text, "<string>%s</string>", tag);
+			g_free(tag);
+		}
+		g_string_append(text, "</array>\n");
+	}
 	/* a mouse is a mouse, not a finger */
 	if (config->kind == LI_KIND_GTK)
 		g_string_append(text, "\t<key>UIApplicationSupportsIndirectInputEvents</key><true/>\n");
@@ -684,6 +699,68 @@ add_schemas(
 	return ok;
 }
 
+/* The translations of the libraries, and those that the program builds as
+ * DIR/LANGUAGE/LC_MESSAGES/NAME.mo, as Meson's i18n.gettext() does. */
+static gboolean
+add_languages(
+	const LiConfig	*config,
+	const LiPaths	*paths,
+	const Target	*target,
+	const gchar	*assets,
+	GError		**error
+)
+{
+	gchar *build = g_build_filename(paths->work, "meson", NULL);
+	gchar *ninja = g_build_filename(paths->home, "tools", "bin", "ninja", NULL);
+	gchar *query[] = { ninja, "-C", build, "-t", "targets", "all", NULL };
+	gchar *listing = NULL;
+	gchar **lines = NULL;
+	gboolean ok = TRUE;
+	guint i, j;
+
+	if (config->languages->len > 0 && g_str_equal(config->system, "meson")) {
+		ok = run_argv(NULL, NULL, query, &listing, error);
+		if (ok)
+			lines = g_strsplit(listing, "\n", -1);
+	}
+	for (i = 0; ok && i < config->languages->len; i++) {
+		const gchar *language = g_ptr_array_index(config->languages, i);
+		gchar *from = g_build_filename(paths->home, "prefix", target->target, "share", "locale", language,
+			"LC_MESSAGES", NULL);
+		gchar *to = g_build_filename(assets, "share", "locale", language, "LC_MESSAGES", NULL);
+		gchar *part = g_strdup_printf("/%s/LC_MESSAGES/", language);
+
+		g_mkdir_with_parents(to, 0755);
+		if (g_file_test(from, G_FILE_TEST_IS_DIR)) {
+			gchar *all = g_build_filename(from, ".", NULL);
+
+			ok = li_run(NULL, NULL, error, "/bin/cp", "-R", all, to, NULL);
+			g_free(all);
+		}
+		for (j = 0; ok && lines != NULL && lines[j] != NULL; j++) {
+			gchar *end = strstr(lines[j], ".mo: ");
+			gchar *name, *file;
+
+			if (end == NULL || strstr(lines[j], part) == NULL)
+				continue;
+			name = g_strndup(lines[j], end - lines[j] + 3);
+			file = g_build_filename(build, name, NULL);
+			ok = li_run(NULL, NULL, error, ninja, "-C", build, name, NULL) &&
+				li_run(NULL, NULL, error, "/bin/cp", file, to, NULL);
+			g_free(file);
+			g_free(name);
+		}
+		g_free(part);
+		g_free(to);
+		g_free(from);
+	}
+	g_strfreev(lines);
+	g_free(listing);
+	g_free(ninja);
+	g_free(build);
+	return ok;
+}
+
 /* The symbolic icons that GTK programs name; GTK itself has only a few. */
 static gboolean
 add_icons(
@@ -748,7 +825,8 @@ li_build(
 	for (i = 0; ok && i < config->assets->len; i++)
 		ok = li_run(NULL, NULL, error, "/bin/cp", "-RL", g_ptr_array_index(config->assets, i), assets, NULL);
 	if (ok && config->kind == LI_KIND_GTK)
-		ok = add_schemas(paths, target, assets, error) && add_icons(paths, target, assets, error);
+		ok = add_schemas(paths, target, assets, error) && add_icons(paths, target, assets, error) &&
+			add_languages(config, paths, target, assets, error);
 	if (ok && config->icon != NULL)
 		ok = add_icon(config, paths, target, app, error);
 	ok = ok && sign(config, paths, target, app, error);

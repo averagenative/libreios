@@ -26,6 +26,7 @@ static const Field fields[] = {
 	{ "app.version", G_STRUCT_OFFSET(LiConfig, version), FALSE, FALSE },
 	{ "app.icon", G_STRUCT_OFFSET(LiConfig, icon), FALSE, TRUE },
 	{ "app.background", G_STRUCT_OFFSET(LiConfig, background), FALSE, FALSE },
+	{ "app.languages", G_STRUCT_OFFSET(LiConfig, languages), TRUE, FALSE },
 	{ "app.orientation", G_STRUCT_OFFSET(LiConfig, orientation), FALSE, FALSE },
 	{ "app.face_id", G_STRUCT_OFFSET(LiConfig, face_id), FALSE, FALSE },
 	{ "build.system", G_STRUCT_OFFSET(LiConfig, system), FALSE, FALSE },
@@ -212,6 +213,8 @@ check(
 	GError		**error
 )
 {
+	guint i;
+
 	if (config->name == NULL || config->id == NULL || config->version == NULL)
 		return fail(error, "app needs name, id and version");
 	if (!g_regex_match_simple("^[A-Za-z][A-Za-z0-9-]*(\\.[A-Za-z0-9-]+)+$", config->id, G_REGEX_DOLLAR_ENDONLY, 0))
@@ -224,6 +227,11 @@ check(
 	if (config->orientation != NULL && !g_str_equal(config->orientation, "portrait") &&
 	    !g_str_equal(config->orientation, "landscape"))
 		return fail(error, "app.orientation is \"%s\": use portrait or landscape", config->orientation);
+	for (i = 0; i < config->languages->len; i++)
+		if (!g_regex_match_simple("^[a-z]{2,3}(_[A-Z]{2})?(@[a-z]+)?$", g_ptr_array_index(config->languages, i),
+			G_REGEX_DOLLAR_ENDONLY, 0))
+			return fail(error, "app.languages has \"%s\": use a name like de or pt_BR",
+				(const gchar *)g_ptr_array_index(config->languages, i));
 	if (config->path[0] != '/')
 		return fail(error, "web.path must start with /");
 	if ((config->identity == NULL) != (config->profile == NULL))
@@ -271,6 +279,7 @@ li_config_load_from_data(
 	config->options = g_ptr_array_new_with_free_func(g_free);
 	config->assets = g_ptr_array_new_with_free_func(g_free);
 	config->args = g_ptr_array_new_with_free_func(g_free);
+	config->languages = g_ptr_array_new_with_free_func(g_free);
 	config->path = g_strdup("/");
 
 	yaml_parser_initialize(&parser);
@@ -330,6 +339,7 @@ li_config_free(LiConfig *config)
 	g_ptr_array_unref(config->options);
 	g_ptr_array_unref(config->assets);
 	g_ptr_array_unref(config->args);
+	g_ptr_array_unref(config->languages);
 	g_free(config->path);
 	g_free(config->address);
 	g_free(config->prompt);

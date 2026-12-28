@@ -1,0 +1,200 @@
+# Design
+
+## Context
+
+See proposal.md for the motivation. What was found out on 2026-12-27:
+
+- GTK 4.24.1 has backends for Android, Broadway, macOS, Wayland, Windows and
+  X11. Its `meson.build` takes every Apple system for macOS and stops with
+  "macOS SDK 10.15 or newer is required".
+- Pango 1.58.2 uses CoreText on macOS only. Cairo 1.18.2 asks for
+  `ApplicationServices`, a framework that iOS does not have.
+  With only the GTK check patched, a build for the simulator configures up to
+  Pango, which then stops with "No Cairo font backends found". Nothing of GTK has
+  been compiled for iOS yet.
+- **An iOS backend exists outside GTK.** Merge request
+  [gtk!10910](https://gitlab.gnome.org/GNOME/gtk/-/merge_requests/10910) by
+  taozuhong (about 8,900 added lines, LGPL-2.1-or-later, against GTK main) was
+  opened and closed on 2026-12-27. A GTK maintainer objected that GTK has no iOS
+  backend and that commits were signed "GTK iOS Maintainer". We have read it,
+  not run it:
+
+  | Part | State in gtk!10910 |
+  |---|---|
+  | Cairo drawing, Vulkan and Metal through MoltenVK | there, with fixes in GSK |
+  | Clipboard, drag and drop, hardware keys | there |
+  | On-screen keyboard | missing: no `UIKeyInput` or `UITextInput` |
+  | Touch | one finger acts as a mouse button |
+  | Safe area, keyboard height, background, VoiceOver | missing |
+  | Main loop | one GLib iteration for each screen refresh |
+  | Program | must call `gdk_ios_main()`, not `g_application_run()` |
+  | Data | under Caches, which iOS may delete |
+  | Fonts | fontconfig with bundled fonts |
+
+- GTK scrolls with a flick only for events from a touchscreen
+  (`gtkscrolledwindow.c`), so a finger that acts as a mouse cannot scroll a list.
+- accesskit-c has iOS adapters since 0.22.0 (May 2026). GTK 4.24 asks for 0.18.
+- MoltenVK 1.4.2 needs iOS 15. Its iOS download is for iPhones only (arm64), not
+  for the simulator.
+- LibreiOS supports iOS 16 and later, and links every library into the program.
+
+## Goals / Non-Goals
+
+**Goals:**
+
+- A desktop GTK program with an ordinary `main()` starts without iOS code.
+- A backend that GTK could take: its style, its licence, small patches.
+- Each phase ends with something that runs.
+
+**Non-Goals:**
+
+- To equal the look of UIKit. GTK apps look like GTK apps.
+- Faster drawing before correct input: Cairo is enough for the first phases.
+
+## Decisions
+
+### 1. Our own backend, with parts of gtk!10910
+
+We write the main loop, the start, touch, text and life cycle, and take the
+drawing contexts, the GSK fixes, the clipboard and the key tables from
+gtk!10910, with its author's copyright and a note of the origin in each file.
+
+*Instead of taking all of it:* the parts it lacks are the ones that a phone app
+needs first, and the loop and the start would both have to be replaced.
+*Instead of writing all of it:* its Vulkan fixes for MoltenVK are hard to find
+again.
+
+**Licence.** LibreiOS stays AGPL-3.0-or-later. The parts we take are
+LGPL-2.1-or-later, which may be used in a work under version 3 of the GNU
+licences, and the AGPL allows that combination. Those files, and our own files
+inside GTK, stay LGPL-2.1-or-later: they are not relicensed, keep their notices,
+and say where they came from and that we changed them. The shell and the command
+hold none of that code. The origin is recorded as commit fde28f5b.
+
+### 2. GTK 4.24.1, the backend as an overlay
+
+The source lives in `toolchain/subprojects/packagefiles/gtk/gdk/ios/`, which
+Meson copies over GTK's tarball, plus small diffs for GTK's own files.
+LibreDroid pins the same GTK. gtk!10910 uses the drawing API of GTK main, so
+its contexts are adapted back; we move to 4.26 once it is released.
+
+*Instead of a fork of GTK:* a fork hides what we changed.
+
+### 3. UIKit and GTK share the main thread; the program's main() blocks
+
+The shell calls `UIApplicationMain()`. When the app is up, a run loop timer
+calls the program's `main()`, which runs until `g_application_run()` returns.
+GLib's poll function runs the CFRunLoop while it waits, so UIKit gets its
+events inside it. SDL starts iOS games in this way.
+
+A timer, not `dispatch_async()`: a block on the main queue that does not return
+stops every later block of that queue.
+
+*Instead of GTK on its own thread, as on Android:* the keyboard and VoiceOver
+ask questions that need an answer at once, and each would have to wait for the
+other thread. *Instead of the once-a-frame loop of gtk!10910:* it delays each
+source by up to a frame, wakes an idle app 60 times a second, and changes the
+program's contract.
+
+The cost: a program that blocks its main thread blocks the app, and iOS ends an
+app that does so for too long. The same is true of any iOS app. **Task group 2
+proves this decision before anything is built on it.** If it fails, GTK gets
+its own thread.
+
+### 4. Real touch events
+
+Each finger is a GDK touch sequence from a touchscreen device. GTK's own
+gestures then give flick scrolling, long press, pinch and text handles. Mouse
+and trackpad stay pointer events.
+
+### 5. The keyboard: a UITextInput view and a GtkIMContext
+
+A `GtkIMContext` for iOS talks to one invisible view that is the first
+responder while a text field has the focus. The first step is `UIKeyInput`
+(letters and delete), then `UITextInput` over GTK's surrounding text, which
+autocorrect, dictation, and Chinese or Japanese input need.
+
+*Instead of a hidden UITextField:* two copies of the text drift apart.
+
+The window ends above the keyboard, so a focused field stays in sight.
+
+### 6. CoreText for text
+
+Pango and Cairo are patched to use CoreText and CoreGraphics on iOS. Apps then
+have the iPhone's fonts, emoji and every script, with nothing to ship. If a
+patch would be large, the fallback is fontconfig with bundled fonts, as in
+gtk!10910; the specs hold in both cases except that apps get bigger.
+
+### 7. Cairo first, then Vulkan through MoltenVK
+
+GTK draws with Cairo in the first phases. Then its Vulkan renderer runs on
+MoltenVK, with Cairo as the fallback when Vulkan does not start.
+
+*Instead of OpenGL ES:* Apple has deprecated it, and libepoxy does not know it
+on iOS. *Instead of a Metal renderer for GSK:* far more code for the same
+result.
+
+### 8. Files are opened in place, with permission kept
+
+`GtkFileDialog` uses the document picker. "Open" gives a file that the program
+reads through GIO. "Save" asks for the name and a folder, and the program
+writes there. Access lasts until the app ends. Photos come from the photo
+picker, which needs no permission.
+
+### 9. AccessKit for VoiceOver
+
+GTK has an AccessKit backend. We move it to the accesskit-c release that has
+iOS adapters. It is built from Rust; an app without it still works.
+
+### 10. Tests that touch the app
+
+A small XCUITest project in `tests/ios/` taps, types, turns the phone and reads
+the accessibility tree of the demo app. `simctl` can do none of this. Until
+group 9 the tests tap at coordinates and read a state file that the demo writes.
+
+### 11. Video and sound through AVFoundation
+
+A `GtkMediaStream` on AVFoundation plays what the iPhone plays, with its
+hardware decoders. *Instead of GStreamer:* many more libraries, with licences to
+check one by one, for formats that few apps on a phone need.
+
+### 12. Push: the app's half only
+
+LibreiOS asks iOS for the device token, gives it to the program, and hands it
+each message. The server and Apple's key belong to the app's owner; no key ever
+goes into an app.
+
+### 13. Upstream, early and in person
+
+After task group 4 we open an issue on GTK's tracker with a working demo and
+ask what they would accept, before we offer any code, under real names, and
+open about the use of AI tools. We write to the author of gtk!10910 as well.
+Whether to do so, and when, is the project owner's choice each time.
+
+## Risks / Trade-offs
+
+- [The nested run loop fails in some UIKit state] → group 2 tests it alone, with
+  sheets, rotation and background; the other design is known.
+- [GTK changes its private API with each release] → GTK stays pinned; the diffs
+  are few; upstream is the aim.
+- [Vulkan behaves differently in the simulator] → the simulator may stay on
+  Cairo; Vulkan has to pass on a real iPhone.
+- [`UITextInput` is large and strict] → `UIKeyInput` first, so apps are usable
+  before it is done.
+- [Desktop layouts do not fit a phone] → libadwaita's adaptive widgets, and a
+  section in the README. LibreiOS does not change a program's layout.
+- [Big apps: every library is linked in] → strip and drop unused code, and
+  record the demo's size in each phase.
+- [Licences and the App Store] → GTK's LGPL needs source or relinkable objects;
+  the shell's AGPL needs written permission of its holders, as the README says.
+
+## Migration Plan
+
+Work happens on `feat/gtk`, with its own `LIBREIOS_HOME`, so the libraries of
+web apps stay as they are. It is merged after group 4, when the demo works by
+touch and keyboard. Web apps do not link GTK, so to undo it is to revert.
+
+## Open Questions
+
+- Does MoltenVK's full download contain a simulator library, or do we build it?
+  Group 8 finds out; the simulator can stay on Cairo.

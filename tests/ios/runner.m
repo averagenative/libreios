@@ -144,7 +144,7 @@ pause_for(NSTimeInterval seconds)
 }
 
 /* Until two pictures in a row are the same: iOS drops touches while it turns
- * the window, and XCTest does not wait for that. An app that always moves
+ * the window or brings it back, and XCTest does not wait for that. An app that always moves
  * gets the full time. */
 - (void)settle
 {
@@ -312,6 +312,7 @@ compare(
 		[self.app activate];
 		XCTAssert([self.app waitForState:XCUIApplicationStateRunningForeground timeout:kPatience],
 			@"the app did not come back");
+		[self settle];
 	} else if ([verb isEqualToString:@"tap"]) {
 		[[self point:words at:0] tap];
 	} else if ([verb isEqualToString:@"double-tap"]) {

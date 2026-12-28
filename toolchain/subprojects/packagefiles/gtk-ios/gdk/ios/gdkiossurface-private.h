@@ -37,6 +37,7 @@ struct _GdkIOSSurface
   gpointer image_view; /* UIImageView* used by the Cairo context, owned */
   gpointer metal_view; /* Metal-backed UIView created lazily, owned */
   double scale;
+  gboolean popup_grab;
 };
 
 struct _GdkIOSSurfaceClass

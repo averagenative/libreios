@@ -1,0 +1,22 @@
+# examples/gtk-demo on an iPhone 16 Pro: rotation and background
+app org.libreios.gtkdemo
+state-file Library/Application Support/data/share/state.ini
+launch
+expect state.window = shown
+rotate landscape-left
+expect window.width = 874
+screenshot landscape
+# clear of the Dynamic Island: the button starts right of it
+tap 100 108
+expect state.clicks = 1
+rotate portrait
+expect window.width = 402
+screenshot portrait
+tap 200 167
+expect state.clicks = 2
+background
+expect state.suspended = yes
+return
+expect state.suspended = no
+tap 200 167
+expect state.clicks = 3

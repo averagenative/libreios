@@ -59,6 +59,7 @@ once and not twice, `wait 1` before `expect state.clicks = 1`.
 - `run`, `runner.m`: the command, and the XCTest bundle that does the steps
 - `probe.m`: an app that writes down each touch and key, to test the runner
 - `hello.steps`: for `examples/hello`; the other `.steps` use the probe
+- `gtk/`: for `examples/gtk-demo`, with places for an iPhone 16 Pro
 - `broken/`: must fail; `make ui-test` checks that it does
 
 ## Limits

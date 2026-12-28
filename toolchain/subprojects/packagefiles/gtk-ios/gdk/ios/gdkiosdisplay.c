@@ -192,10 +192,10 @@ gdk_ios_display_get_setting (GdkDisplay *display,
       return TRUE;
     }
 
-  /* the system closes and switches apps */
+  /* for all but the main window, see gtk_ios_window_is_main() */
   if (g_strcmp0 (name, "gtk-decoration-layout") == 0)
     {
-      g_value_set_static_string (value, "");
+      g_value_set_static_string (value, ":close");
       return TRUE;
     }
 

@@ -120,6 +120,8 @@ restore() {
 trap restore EXIT
 trap 'exit 1' INT TERM
 xcrun simctl spawn "$udid" defaults write $keyboard -bool no
+# a new simulator explains the keyboard on top of its keys
+xcrun simctl spawn "$udid" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool yes
 
 status=0
 xcodebuild test-without-building -xctestrun "$tests" -destination "platform=iOS Simulator,id=$udid" \

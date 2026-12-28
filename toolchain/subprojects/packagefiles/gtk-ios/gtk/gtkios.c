@@ -24,6 +24,7 @@
 #include "config.h"
 
 #include "gtkprivate.h"
+#include "gtkwindow.h"
 
 #import <Foundation/Foundation.h>
 
@@ -100,4 +101,17 @@ const char *
 _gtk_get_data_prefix (void)
 {
   return get_bundle_path ();
+}
+
+/* The first window is the app itself: it has no title bar of its own and no
+ * close button, for the system closes apps. Any other window needs them. */
+gboolean
+gtk_ios_window_is_main (GtkWindow *window)
+{
+  static GtkWindow *main_window;
+
+  if (main_window == NULL && gtk_window_get_transient_for (window) == NULL)
+    g_set_weak_pointer (&main_window, window);
+
+  return window == main_window;
 }

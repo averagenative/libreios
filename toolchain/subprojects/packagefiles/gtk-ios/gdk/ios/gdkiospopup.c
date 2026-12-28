@@ -96,6 +96,12 @@ gdk_ios_popup_present (GdkPopup *popup,
                                 root_x, root_y,
                                 final_rect.width, final_rect.height);
 
+  if (surface->autohide && !surface_impl->popup_grab)
+    {
+      gdk_seat_grab (display->seat, surface);
+      surface_impl->popup_grab = TRUE;
+    }
+
   return TRUE;
 }
 

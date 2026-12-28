@@ -229,6 +229,11 @@ gdk_ios_surface_hide (GdkSurface *surface)
   GdkIOSSurface *self = GDK_IOS_SURFACE (surface);
   GdkIOSDisplay *display = GDK_IOS_DISPLAY (gdk_surface_get_display (surface));
 
+  if (self->popup_grab)
+    {
+      gdk_seat_ungrab (display->seat, surface);
+      self->popup_grab = FALSE;
+    }
   _gdk_ios_display_forget_surface (display, surface);
 
   if (self->layer != NULL)

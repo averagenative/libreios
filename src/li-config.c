@@ -26,6 +26,7 @@ static const Field fields[] = {
 	{ "app.version", G_STRUCT_OFFSET(LiConfig, version), FALSE, FALSE },
 	{ "app.icon", G_STRUCT_OFFSET(LiConfig, icon), FALSE, TRUE },
 	{ "app.background", G_STRUCT_OFFSET(LiConfig, background), FALSE, FALSE },
+	{ "app.orientation", G_STRUCT_OFFSET(LiConfig, orientation), FALSE, FALSE },
 	{ "app.face_id", G_STRUCT_OFFSET(LiConfig, face_id), FALSE, FALSE },
 	{ "build.system", G_STRUCT_OFFSET(LiConfig, system), FALSE, FALSE },
 	{ "build.target", G_STRUCT_OFFSET(LiConfig, target), FALSE, FALSE },
@@ -220,6 +221,9 @@ check(
 	if (config->background != NULL &&
 	    !g_regex_match_simple("^#[0-9A-Fa-f]{6}$", config->background, G_REGEX_DOLLAR_ENDONLY, 0))
 		return fail(error, "app.background is \"%s\": use \"#RRGGBB\"", config->background);
+	if (config->orientation != NULL && !g_str_equal(config->orientation, "portrait") &&
+	    !g_str_equal(config->orientation, "landscape"))
+		return fail(error, "app.orientation is \"%s\": use portrait or landscape", config->orientation);
 	if (config->path[0] != '/')
 		return fail(error, "web.path must start with /");
 	if ((config->identity == NULL) != (config->profile == NULL))
@@ -330,6 +334,7 @@ li_config_free(LiConfig *config)
 	g_free(config->address);
 	g_free(config->prompt);
 	g_free(config->background);
+	g_free(config->orientation);
 	g_free(config->face_id);
 	g_free(config->identity);
 	g_free(config->profile);

@@ -2,4 +2,5 @@ build/
 /toolchain/subprojects/*/
 !/toolchain/subprojects/packagefiles/
 /toolchain/subprojects/.wraplock
+/toolchain/subprojects/ministream.wrap
 *.local.yaml

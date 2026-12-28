@@ -63,6 +63,31 @@ test_kind(void)
 }
 
 static void
+test_orientation(void)
+{
+	GError *error = NULL;
+	LiConfig *config = load(GTK, &error);
+	gchar *text;
+
+	g_assert_no_error(error);
+	text = li_info_plist(config, "iphonesimulator-x86_64");
+	g_assert_nonnull(strstr(text, "OrientationPortrait<"));
+	g_assert_nonnull(strstr(text, "OrientationLandscapeLeft<"));
+	g_assert_null(strstr(text, "UIRequiresFullScreen"));
+	g_free(text);
+	li_config_free(config);
+	config = load("app: {name: A, id: org.example.app, version: 1.2.3, orientation: portrait}\n"
+		"kind: gtk\nbuild: {system: make, target: out/app}\n", &error);
+	g_assert_no_error(error);
+	text = li_info_plist(config, "iphonesimulator-x86_64");
+	g_assert_nonnull(strstr(text, "OrientationPortrait<"));
+	g_assert_null(strstr(text, "OrientationLandscape"));
+	g_assert_nonnull(strstr(text, "UIRequiresFullScreen"));
+	g_free(text);
+	li_config_free(config);
+}
+
+static void
 test_refused(void)
 {
 	static const struct {
@@ -70,6 +95,7 @@ test_refused(void)
 		const gchar *message;
 	} cases[] = {
 		{ APP "mode: local\n", "build needs" },
+		{ "app: {name: A, id: org.example.app, version: 1.2.3, orientation: up}\n", "portrait or landscape" },
 		{ LOCAL "colour: red\n", "unknown key: colour" },
 		{ LOCAL "server: {address: 'https://x.org'}\n", "only for mode: server" },
 		{ APP "mode: server\nserver: {address: 'http://x.org'}\n", "https://" },
@@ -144,6 +170,7 @@ main(
 	g_test_init(&argc, &argv, NULL);
 	g_test_add_func("/config/local", test_local);
 	g_test_add_func("/config/kind", test_kind);
+	g_test_add_func("/config/orientation", test_orientation);
 	g_test_add_func("/config/refused", test_refused);
 	g_test_add_func("/plists", test_plists);
 	return g_test_run();

@@ -58,6 +58,7 @@ typedef struct {
 	gchar *address;		/* server, nullable: offered as the address */
 	gchar *prompt;		/* server, nullable: asks for the address */
 	gchar *background;	/* nullable: "#RRGGBB" */
+	gchar *orientation;	/* nullable: "portrait" or "landscape", the only one */
 	gchar *face_id;		/* nullable: what the program uses Face ID for, a sentence */
 	gchar *identity;	/* nullable: signing, for a device */
 	gchar *profile;		/* nullable: a .mobileprovision */

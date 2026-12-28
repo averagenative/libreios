@@ -1,0 +1,9 @@
+# An ordinary libadwaita program; nothing in it is of iOS.
+app:
+  name: Adwaita demo
+  id: org.libreios.adwdemo
+  version: 0.1.0
+kind: gtk
+build:
+  system: meson
+  target: adw-demo

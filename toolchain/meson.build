@@ -21,6 +21,7 @@ if meson.is_cross_build()
   # GTK first: its own wraps (cairo, harfbuzz, ...) become the ones in use
   toolchain_deps = ['gtk4'] + toolchain_deps
   toolchain_deps += [
+    'libadwaita-1',
     'openssl',
     'sqlite3',
     'libxml-2.0',
@@ -38,6 +39,9 @@ foreach name : toolchain_deps
 endforeach
 
 if meson.is_cross_build()
+  # data only: the icons that GTK and libadwaita apps name
+  subproject('adwaita-icon-theme')
+
   import('pkgconfig').generate(
     name: 'gioopenssl',
     description: 'The TLS backend of GIO, as a static library',

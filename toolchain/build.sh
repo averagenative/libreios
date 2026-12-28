@@ -46,6 +46,10 @@ build_shader_compiler() {
 	cp "$work/build/StandAlone/glslang" "$out/tools/bin/glslang"
 }
 
+# No library of Homebrew can satisfy a dependency, also not when ninja runs
+# meson again.
+export PKG_CONFIG_LIBDIR=$out/no-pkgconfig PKG_CONFIG_PATH=
+
 setup_target() {
 	local target=$1 build=$out/build/$1 options=()
 	[[ -f $build/build.ninja ]] && return
@@ -56,9 +60,7 @@ setup_target() {
 			--cross-file "$here/../shell/cross/$target.ini"
 			--cross-file "$here/../shell/cross/ios.ini")
 	fi
-	# no library of Homebrew can satisfy a dependency
-	PKG_CONFIG_LIBDIR=$out/no-pkgconfig PKG_CONFIG_PATH='' \
-		meson setup "$build" "$here" --prefix "$out/prefix/$target" --libdir lib \
+	meson setup "$build" "$here" --prefix "$out/prefix/$target" --libdir lib \
 		"${options[@]}"
 }
 

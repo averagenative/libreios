@@ -158,11 +158,17 @@ li_info_plist(
 		"\t<key>LSRequiresIPhoneOS</key><true/>\n"
 		"\t<key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>\n"
 		"\t<key>UILaunchScreen</key><dict/>\n"
-		"\t<key>UISupportedInterfaceOrientations</key><array>"
-		"<string>UIInterfaceOrientationPortrait</string>"
-		"<string>UIInterfaceOrientationPortraitUpsideDown</string>"
-		"<string>UIInterfaceOrientationLandscapeLeft</string>"
-		"<string>UIInterfaceOrientationLandscapeRight</string></array>\n");
+		"\t<key>UISupportedInterfaceOrientations</key><array>");
+	if (g_strcmp0(config->orientation, "landscape") != 0)
+		g_string_append(text, "<string>UIInterfaceOrientationPortrait</string>"
+			"<string>UIInterfaceOrientationPortraitUpsideDown</string>");
+	if (g_strcmp0(config->orientation, "portrait") != 0)
+		g_string_append(text, "<string>UIInterfaceOrientationLandscapeLeft</string>"
+			"<string>UIInterfaceOrientationLandscapeRight</string>");
+	g_string_append(text, "</array>\n");
+	/* an iPad app beside others must take every direction */
+	if (config->orientation != NULL)
+		g_string_append(text, "\t<key>UIRequiresFullScreen</key><true/>\n");
 	/* iOS ends a program that asks for Face ID without it */
 	if (config->face_id != NULL)
 		plist_string(text, "NSFaceIDUsageDescription", config->face_id);
@@ -672,6 +678,26 @@ add_schemas(
 	return ok;
 }
 
+/* The symbolic icons that GTK programs name; GTK itself has only a few. */
+static gboolean
+add_icons(
+	const LiPaths	*paths,
+	const Target	*target,
+	const gchar	*assets,
+	GError		**error
+)
+{
+	gchar *from = g_build_filename(paths->home, "prefix", target->target, "share", "icons", ".", NULL);
+	gchar *to = g_build_filename(assets, "share", "icons", NULL);
+	gboolean ok;
+
+	g_mkdir_with_parents(to, 0755);
+	ok = li_run(NULL, NULL, error, "/bin/cp", "-R", from, to, NULL);
+	g_free(to);
+	g_free(from);
+	return ok;
+}
+
 /* Returns: (nullable): the path of the .app; free it with g_free() */
 gchar *
 li_build(
@@ -716,7 +742,7 @@ li_build(
 	for (i = 0; ok && i < config->assets->len; i++)
 		ok = li_run(NULL, NULL, error, "/bin/cp", "-RL", g_ptr_array_index(config->assets, i), assets, NULL);
 	if (ok && config->kind == LI_KIND_GTK)
-		ok = add_schemas(paths, target, assets, error);
+		ok = add_schemas(paths, target, assets, error) && add_icons(paths, target, assets, error);
 	if (ok && config->icon != NULL)
 		ok = add_icon(config, paths, target, app, error);
 	ok = ok && sign(config, paths, target, app, error);

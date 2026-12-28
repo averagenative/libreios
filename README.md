@@ -2,8 +2,9 @@
 
 LibreiOS makes an iOS app from a C program on GLib and GObject.
 
-It is an early version. It runs in the iOS simulator; nothing has been
-tested on a real iPhone yet, and there is no release.
+It is an early version, and there is no release. Web apps run in the iOS
+simulator and on an iPhone. GTK apps are new: they run in the simulator, and
+none has been tested on an iPhone yet.
 
 ## Credit
 
@@ -33,7 +34,10 @@ please report its bugs here, not to LibreDroid.
 - **Server apps** (`mode: server`). The app shows a server that the person
   runs, over https. There is no program in it.
 
-There is no Xcode project to maintain. GTK is not supported.
+- **GTK apps** (`kind: gtk`). An ordinary GTK 4 program, drawn by GTK itself.
+  See [GTK apps](#gtk-apps).
+
+There is no Xcode project to maintain.
 
 ## Install
 
@@ -93,17 +97,57 @@ web:
 - Before a program uses Face ID, say what for in `app.face_id`, one sentence.
 - iOS stops an app in the background, and its program with it.
 
-## Planned: GTK apps
+## GTK apps
 
-LibreDroid packs GTK apps because GTK has an Android backend. It has none for
-iOS, so that part has to be written first. A small test decides whether it goes
-on: one GTK window with a button and a text box, in the simulator. After that
-come drawing with Metal, touch, the keyboard with autocorrect, the clipboard,
-file and photo pickers, and VoiceOver, best done in GTK itself.
+GTK has no backend for iOS, so LibreiOS brings one, for GTK 4.24. The program
+stays as it is, with its own `main()` and Meson build:
+
+```yaml
+app:
+  name: GTK demo
+  id: org.libreios.gtkdemo
+  version: 0.1.0
+kind: gtk
+build:
+  system: meson
+  target: gtk-demo
+```
+
+```sh
+build/libreios run examples/gtk-demo
+```
+
+What works, tested in the simulator:
+
+- taps, drags and flicks; menus and dialogs
+- the on-screen keyboard, with autocorrect
+- turning the phone, the safe area, going to the background and back
+- Arabic, Chinese and emoji, in the fonts of iOS
+
+What does not, or is not tested yet:
+
+- a real iPhone, and iPad windows
+- Japanese and Chinese typing, copy and paste, a hardware keyboard
+- drawing with the GPU: GTK draws with Cairo for now
+- VoiceOver, file and photo pickers, video and sound, notifications, libadwaita
+
+GTK and iOS share the main thread. A program that blocks it, or runs a private
+`GMainContext` on it, freezes the app.
+
+The plan is in `openspec/changes/gtk-support`. Part of the backend comes from
+[gtk!10910](https://gitlab.gnome.org/GNOME/gtk/-/merge_requests/10910) by
+taozuhong; the files say which.
+
+## Tests
+
+`make test` checks the command. `make ui-test SIMULATOR=<udid>` touches apps in
+a simulator; `tests/ios/README.md` has the details, and `tests/ios/gtk` the
+steps for the GTK demo.
 
 ## Licence
 
-AGPL-3.0-or-later; see `LICENSE`. Each library that the toolchain builds has
+AGPL-3.0-or-later; see `LICENSE`. The GTK backend is
+LGPL-2.1-or-later, as GTK is. Each library that the toolchain builds has
 its own licence. The AGPL is widely held to conflict with the terms of the App
 Store: to publish there, get written permission from every copyright holder
 first, LibreDroid's author included.

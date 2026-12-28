@@ -14,16 +14,16 @@ version. "Sim" is the simulator; "phone" is a real iPhone.
 
 ## 2. Start and main loop: go or no-go
 
-- [ ] 2.1 Add `kind: gtk` to `libreios.yaml`, refusing keys that do not fit; check with new cases in `make test`
-- [ ] 2.2 Write the GTK shell: `UIApplicationMain()`, then `main()` from a run loop timer, with the poll function that runs the CFRunLoop; check in the sim that a GLib program without a window gets timers and sockets
-- [ ] 2.3 Set the data, configuration and cache directories; check that data survives an update of the app
+- [x] 2.1 Add `kind: gtk` to `libreios.yaml`, refusing keys that do not fit; check with new cases in `make test`
+- [x] 2.2 Write the GTK shell: `UIApplicationMain()`, then `main()` from a run loop timer, with the poll function that runs the CFRunLoop; check in the sim that a GLib program without a window gets timers and sockets
+- [x] 2.3 Set the data, configuration and cache directories; check that data survives an update of the app
 - [ ] 2.4 Try the loop with a system sheet, rotation, the app switcher, background and return, and 10 minutes of idling, in the sim and on the phone; record the results in design.md
-- [ ] 2.5 Decide: keep the shared main thread, or give GTK its own; write the decision into design.md before group 3
+- [x] 2.5 Decide: keep the shared main thread, or give GTK its own; write the decision into design.md before group 3
 
 ## 3. A window
 
 - [x] 3.1 Set up `tests/ios/` with an XCUITest that starts an app, taps and takes a picture; check it on `examples/hello`
-- [ ] 3.2 Write the display, monitor, toplevel and popup of the backend, drawing with Cairo (contexts from gtk!10910, with credit); check with a picture of a window with a label and a button
+- [x] 3.2 Write the display, monitor, toplevel and popup of the backend, drawing with Cairo (contexts from gtk!10910, with credit); check with a picture of a window with a label and a button
 - [ ] 3.3 Frame timing with the display link, stopped while nothing changes; check that the idle app uses less than 1% of a core
 - [ ] 3.4 Full pixel scale, safe area, status bar, and rotation; check with pictures in both directions on a sim with a Dynamic Island
 - [ ] 3.5 Pack schemas, icons and translations; check with an app that uses GSettings and a symbolic icon
@@ -39,7 +39,7 @@ version. "Sim" is the simulator; "phone" is a real iPhone.
 
 ## 5. Full text input
 
-- [ ] 5.1 Implement `UITextInput` over GTK's surrounding text; check corrections and typing in the middle of a text
+- [x] 5.1 Implement `UITextInput` over GTK's surrounding text; check corrections and typing in the middle of a text
 - [ ] 5.2 Composed text; check with the Japanese and Chinese keyboards, and dictation on the phone
 - [ ] 5.3 Purposes and hints, with no learning of passwords; check each purpose with a picture
 - [ ] 5.4 Text handles and the edit menu by touch; check select, copy, cut and paste

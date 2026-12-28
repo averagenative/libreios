@@ -198,3 +198,27 @@ touch and keyboard. Web apps do not link GTK, so to undo it is to revert.
 
 - Does MoltenVK's full download contain a simulator library, or do we build it?
   Group 8 finds out; the simulator can stay on Cairo.
+
+## Results: one main thread
+
+Kept, on the condition that `tests/loop` also passes on an iPhone. Measured in
+the iOS 18.3 simulator, on a busy Mac:
+
+| Test | Result |
+|---|---|
+| Idle for 120 s | 0.0007% of a core, 7 wake-ups |
+| From a ready socket to its callback | median 0.12 ms, longest 10.8 ms |
+| A system sheet | a 10 ms timer is never more than 12 ms late |
+| Rotation | one pause of up to 362 ms |
+| Background and return | goes on after the return |
+| Scrolling | as smooth as UIKit alone |
+
+- `main()` must start from a timer. Started with `dispatch_async()`, it stops
+  the main queue.
+- `CFFileDescriptor` loses wake-ups when its kqueue changes; a thread that
+  waits for the kqueue replaces it.
+- If UIKit runs its own loop inside of a callback, GLib waits until that ends.
+- Apple does not promise that the outermost run loop can be replaced. So run
+  `tests/loop` on each new iOS.
+
+Not tested: an iPhone, 10 minutes of idling, the app switcher, iOS 26.

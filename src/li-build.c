@@ -169,6 +169,9 @@ li_info_plist(
 	/* an iPad app beside others must take every direction */
 	if (config->orientation != NULL)
 		g_string_append(text, "\t<key>UIRequiresFullScreen</key><true/>\n");
+	/* a mouse is a mouse, not a finger */
+	if (config->kind == LI_KIND_GTK)
+		g_string_append(text, "\t<key>UIApplicationSupportsIndirectInputEvents</key><true/>\n");
 	/* iOS ends a program that asks for Face ID without it */
 	if (config->face_id != NULL)
 		plist_string(text, "NSFaceIDUsageDescription", config->face_id);

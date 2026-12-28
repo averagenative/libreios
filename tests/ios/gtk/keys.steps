@@ -1,0 +1,30 @@
+# examples/gtk-demo on an iPhone 16 Pro, with a hardware keyboard: typing,
+# moving, selecting, and a shortcut of the program
+app org.libreios.gtkdemo
+state-file Library/Application Support/data/share/state.ini
+launch
+expect state.window = shown
+wait 3
+key control k
+expect state.shortcuts = 1
+key command k
+expect state.shortcuts = 2
+tap 200 214
+wait 1
+key a
+key b
+key c
+expect state.text = abc
+key left
+key left
+key x
+expect state.text = axbc
+key shift right
+key y
+expect state.text = axyc
+key command a
+key z
+expect state.text = z
+key command a
+key command x
+expect state.text != z

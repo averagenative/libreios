@@ -708,6 +708,19 @@ on_withdraw(
 }
 
 static void
+on_shortcut(
+	GSimpleAction	*action,
+	GVariant	*parameter,
+	gpointer	 user_data
+)
+{
+	(void)action;
+	(void)parameter;
+	(void)user_data;
+	count("shortcuts");
+}
+
+static void
 on_secure(
 	GObject		*source,
 	GAsyncResult	*result,
@@ -864,9 +877,11 @@ main(
 		{ "notify", on_notify, NULL, NULL, NULL, { 0 } },
 		{ "touched", on_touched, "s", NULL, NULL, { 0 } },
 		{ "withdraw", on_withdraw, NULL, NULL, NULL, { 0 } },
+		{ "shortcut", on_shortcut, NULL, NULL, NULL, { 0 } },
 		{ "form", on_form, NULL, NULL, NULL, { 0 } },
 		{ "quit", on_quit, NULL, NULL, NULL, { 0 } }
 	};
+	static const gchar *const accels[] = { "<Control>k", "<Meta>k", NULL };
 	GtkApplication *app;
 	int status;
 
@@ -874,6 +889,7 @@ main(
 	app = gtk_application_new("org.libreios.gtkdemo", G_APPLICATION_DEFAULT_FLAGS);
 	g_action_map_add_action_entries(G_ACTION_MAP(app), actions, G_N_ELEMENTS(actions), app);
 	g_signal_connect(app, "activate", G_CALLBACK(on_activate), NULL);
+	gtk_application_set_accels_for_action(app, "app.shortcut", accels);
 	status = g_application_run(G_APPLICATION(app), argc, argv);
 	g_object_unref(app);
 	g_key_file_unref(state);

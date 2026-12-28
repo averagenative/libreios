@@ -136,6 +136,8 @@ What works, tested in the simulator:
   iOS asks for the permission at the first one
 - TLS in GIO: add `dependency('libreios-tls', required: false)` to the program's
   Meson build; its C code stays as it is
+- a hardware keyboard, with the shortcuts of GTK and of the program, and on an
+  iPad a mouse or trackpad
 - turning the phone, the safe area, going to the background and back
 - Arabic, Chinese and emoji, in the fonts of iOS
 - libadwaita 1.10, with the look of the phone (dark, more contrast), and its
@@ -149,7 +151,7 @@ and its long list scrolls at a steady 60 frames a second.
 What does not, or is not tested yet:
 
 - selecting, copying and pasting on a real iPhone, and iPad windows
-- Chinese typing, dictation, a hardware keyboard
+- Chinese typing, dictation
 - the pickers with iCloud Drive or on a real iPhone
 - notifications on a real iPhone, and push messages
 - VoiceOver, video and sound

@@ -381,6 +381,17 @@ gtk_im_context_ios_finalize (GObject *object)
   G_OBJECT_CLASS (gtk_im_context_ios_parent_class)->finalize (object);
 }
 
+/* GtkIMContextSimple takes a letter with Command for text */
+static gboolean
+gtk_im_context_ios_filter_keypress (GtkIMContext *context,
+                                    GdkEvent     *event)
+{
+  if (gdk_event_get_modifier_state (event) & GDK_META_MASK)
+    return FALSE;
+
+  return GTK_IM_CONTEXT_CLASS (gtk_im_context_ios_parent_class)->filter_keypress (context, event);
+}
+
 static void
 gtk_im_context_ios_class_init (GtkIMContextIOSClass *klass)
 {
@@ -388,6 +399,7 @@ gtk_im_context_ios_class_init (GtkIMContextIOSClass *klass)
 
   G_OBJECT_CLASS (klass)->finalize = gtk_im_context_ios_finalize;
   G_OBJECT_CLASS (klass)->notify = gtk_im_context_ios_notify;
+  context_class->filter_keypress = gtk_im_context_ios_filter_keypress;
   context_class->focus_in = gtk_im_context_ios_focus_in;
   context_class->reset = gtk_im_context_ios_reset;
   context_class->set_client_widget = gtk_im_context_ios_set_client_widget;

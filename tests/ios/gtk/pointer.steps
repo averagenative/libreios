@@ -1,0 +1,13 @@
+# examples/gtk-demo on an iPad: a mouse or trackpad
+app org.libreios.gtkdemo
+state-file Library/Application Support/data/share/state.ini
+launch
+expect state.window = shown
+wait 3
+click 400 125
+expect state.clicks = 1
+scroll 400 700 0 300
+expect state.scroll > 0
+right-click 400 180
+wait 1
+screenshot menu

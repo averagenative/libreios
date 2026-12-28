@@ -32,5 +32,6 @@ GdkModifierType _gdk_ios_keysyms_get_modifiers (UIKeyModifierFlags flags);
 guint _gdk_ios_keysyms_translate_keycode (guint    hardware_keycode,
                                           gboolean shifted);
 guint _gdk_ios_keysyms_get_keyval (UIKey *key);
+gboolean _gdk_ios_keysyms_is_modifier (UIKey *key);
 
 G_END_DECLS

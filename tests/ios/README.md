@@ -38,6 +38,8 @@ Coordinates are points from the upper left corner of the window.
 | `rotate portrait`, `landscape-left`, `landscape-right` | direction of the device |
 | `appearance dark`, `light` | |
 | `still X Y WIDTH HEIGHT SECONDS` | that part of the screen must not change, not even for a moment |
+| `key command shift a` | a key of a hardware keyboard; also `left`, `tab`, `return`, `escape` and others |
+| `click X Y`, `right-click X Y`, `scroll X Y DX DY` | a mouse or trackpad, on an iPad only |
 | `screenshot NAME`, `tree NAME` | the screen, and the accessibility tree |
 | `see LABEL`, `touch LABEL` | waits for it in the accessibility tree, and touches it |
 | `answer LABEL` | touches a button in a question of iOS, for a permission |

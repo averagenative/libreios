@@ -307,7 +307,8 @@ compare(
 - (void)run:(NSString *)verb rest:(NSString *)rest
 {
 	NSDictionary<NSString *, NSNumber *> *numbers = @{ @"tap": @2, @"double-tap": @2, @"long-press": @3,
-		@"drag": @4, @"flick": @4, @"pinch": @1, @"wait": @1, @"still": @5 };
+		@"drag": @4, @"flick": @4, @"pinch": @1, @"wait": @1, @"still": @5,
+		@"click": @2, @"right-click": @2, @"scroll": @4 };
 	NSDictionary<NSString *, NSNumber *> *turns = @{ @"portrait": @(UIDeviceOrientationPortrait),
 		@"landscape-left": @(UIDeviceOrientationLandscapeLeft),
 		@"landscape-right": @(UIDeviceOrientationLandscapeRight) };
@@ -368,6 +369,28 @@ compare(
 	} else if ([verb isEqualToString:@"keys"]) {
 		[self needKeyboard];
 		[self tapKeys:rest];
+	} else if ([verb isEqualToString:@"key"]) {
+		/* a key of a hardware keyboard, after its modifiers: key command shift a.
+		 * XCTest sends nothing for the delete key. */
+		NSDictionary<NSString *, NSNumber *> *modifiers = @{ @"shift": @(XCUIKeyModifierShift),
+			@"control": @(XCUIKeyModifierControl), @"option": @(XCUIKeyModifierOption),
+			@"command": @(XCUIKeyModifierCommand) };
+		NSDictionary<NSString *, NSString *> *names = @{ @"left": XCUIKeyboardKeyLeftArrow,
+			@"right": XCUIKeyboardKeyRightArrow, @"up": XCUIKeyboardKeyUpArrow,
+			@"down": XCUIKeyboardKeyDownArrow, @"tab": XCUIKeyboardKeyTab,
+			@"return": XCUIKeyboardKeyReturn, @"escape": XCUIKeyboardKeyEscape,
+			@"home": XCUIKeyboardKeyHome, @"end": XCUIKeyboardKeyEnd };
+		XCUIKeyModifierFlags flags = 0;
+
+		for (NSString *word in words)
+			flags |= modifiers[word].unsignedIntegerValue;
+		[self.app typeKey:names[words.lastObject] ?: words.lastObject modifierFlags:flags];
+	} else if ([verb isEqualToString:@"click"]) {
+		[[self point:words at:0] click];
+	} else if ([verb isEqualToString:@"right-click"]) {
+		[[self point:words at:0] rightClick];
+	} else if ([verb isEqualToString:@"scroll"]) {
+		[[self point:words at:0] scrollByDeltaX:words[2].doubleValue deltaY:words[3].doubleValue];
 	} else if ([verb isEqualToString:@"delete"]) {
 		[self needKeyboard];
 		[self.keyboard.keys[@"delete"] tap];

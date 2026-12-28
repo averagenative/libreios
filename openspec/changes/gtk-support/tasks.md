@@ -9,7 +9,7 @@ version. "Sim" is the simulator; "phone" is a real iPhone.
 - [ ] 1.2 Patch Cairo to use CoreGraphics and CoreText on iOS; check with a C program in the sim that writes a PNG with text
 - [ ] 1.3 Patch Pango to use CoreText on iOS; check that a PNG shows Latin, Arabic, Chinese and an emoji. If the patch is not small, write down why and use fontconfig with bundled fonts
 - [ ] 1.4 Build all of GTK for both sims and for `iphoneos-arm64`, with an empty iOS backend; check that a program that links `gtk4` builds for each
-- [ ] 1.5 Leave GTK out of web apps; check that `examples/hello` has no GTK symbol and its size has not changed by more than 1%
+- [x] 1.5 Leave GTK out of web apps; check that `examples/hello` has no GTK symbol and its size has not changed by more than 1%
 - [x] 1.6 Write `toolchain/LIBRARIES.md` with version, licence and origin of each library; check it against the wraps
 
 ## 2. Start and main loop: go or no-go
@@ -31,7 +31,7 @@ version. "Sim" is the simulator; "phone" is a real iPhone.
 ## 4. Touch and a first keyboard
 
 - [x] 4.1 Write touch sequences and their cancelling; check tap, flick, drag from a button, and long press with XCUITest
-- [ ] 4.2 Write the seat, mouse, trackpad and hardware keys (key tables from gtk!10910); check a shortcut in the sim, and a trackpad on an iPad sim
+- [x] 4.2 Write the seat, mouse, trackpad and hardware keys (key tables from gtk!10910); check a shortcut in the sim, and a trackpad on an iPad sim
 - [x] 4.3 Write the input method with `UIKeyInput`, and end the window above the keyboard; check typing, delete, and a field at the bottom of a page
 - [ ] 4.4 Write `examples/gtk-demo`: button, entry, long list, menu, dialog, drawing area; check that its XCUITest passes in the sim and that it is used by hand on the phone
 - [ ] 4.5 Document GTK apps in the README, with limits and credit; check by following it in a fresh checkout

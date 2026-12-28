@@ -232,7 +232,8 @@ _gdk_ios_keysyms_get_keyval (UIKey *key)
     {
       NSString *chars = key.characters;
 
-      if (chars.length > 0)
+      /* arrows and function keys have a long name, UIKeyInputLeftArrow */
+      if (chars.length > 0 && chars.length < 3)
         {
           unichar uc = [chars characterAtIndex:0];
 
@@ -245,11 +246,24 @@ _gdk_ios_keysyms_get_keyval (UIKey *key)
         }
     }
 
+  /* A shortcut is the letter on the key, wherever the layout has it */
+  if (key.keyCode < UIKeyboardHIDUsageKeyboardReturnOrEnter &&
+      key.charactersIgnoringModifiers.length > 0)
+    {
+      unichar uc = [key.charactersIgnoringModifiers characterAtIndex:0];
+
+      if (g_unichar_isalpha (uc))
+        {
+          keyval = gdk_unicode_to_keyval (uc);
+          return shifted ? gdk_keyval_to_upper (keyval) : gdk_keyval_to_lower (keyval);
+        }
+    }
+
   keyval = _gdk_ios_keysyms_translate_keycode (key.keyCode, shifted);
   if (keyval != GDK_KEY_VoidSymbol)
     return keyval;
 
-  if (key.charactersIgnoringModifiers.length > 0)
+  if (key.charactersIgnoringModifiers.length > 0 && key.charactersIgnoringModifiers.length < 3)
     {
       unichar uc = [key.charactersIgnoringModifiers characterAtIndex:0];
 
@@ -258,4 +272,12 @@ _gdk_ios_keysyms_get_keyval (UIKey *key)
     }
 
   return GDK_KEY_VoidSymbol;
+}
+
+gboolean
+_gdk_ios_keysyms_is_modifier (UIKey *key)
+{
+  return key.keyCode == UIKeyboardHIDUsageKeyboardCapsLock ||
+         (key.keyCode >= UIKeyboardHIDUsageKeyboardLeftControl &&
+          key.keyCode <= UIKeyboardHIDUsageKeyboardRightGUI);
 }

@@ -91,3 +91,16 @@
    face = hb_font_get_face (font);
  
  #if HB_VERSION_ATLEAST (7, 0, 0)
+--- a/pango/pango-language.c
++++ b/pango/pango-language.c
+@@ -213,8 +213,9 @@
+   if (p != NULL)
+     return g_strdup (p);
+ 
++  /* "UTF-8" is what iOS has in place of a locale; it names no language */
+   p = getenv ("LC_CTYPE");
+-  if (p != NULL)
++  if (p != NULL && strcmp (p, "UTF-8") != 0)
+     return g_strdup (p);
+ 
+   p = getenv ("LANG");

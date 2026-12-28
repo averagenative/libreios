@@ -51,6 +51,15 @@ is_typing (UIKey *key)
                                       !(c >= 0xf700 && c <= 0xf8ff);
 }
 
+/* as on macOS */
+#define KEY_REPEAT_DELAY 0.5
+#define KEY_REPEAT_INTERVAL 0.05
+
+@interface GdkIOSView ()
+@property (nonatomic, strong) NSTimer *repeatTimer;
+@property (nonatomic, strong) UIKey *repeatKey;
+@end
+
 @implementation GdkIOSView
 
 - (instancetype)initWithFrame:(CGRect)frame
@@ -152,22 +161,60 @@ is_typing (UIKey *key)
   [self deliver:touches event:event touch:GDK_TOUCH_CANCEL pointer:GDK_BUTTON_RELEASE];
 }
 
+/* UIKit tells of a held key once; it repeats only the ones that make text */
+- (void)repeatKey:(UIKey *)key after:(NSTimeInterval)delay
+{
+  __weak GdkIOSView *weak = self;
+
+  [self.repeatTimer invalidate];
+  self.repeatKey = key;
+  self.repeatTimer = [NSTimer timerWithTimeInterval:delay
+                                            repeats:NO
+                                              block:^(NSTimer *timer) {
+    GdkIOSView *me = weak;
+
+    if (me == nil || me.repeatKey != key)
+      return;
+    [me deliverKey:key type:GDK_KEY_PRESS];
+    /* the program may have closed the window, or run a dialog */
+    if (me.repeatKey == key)
+      [me repeatKey:key after:KEY_REPEAT_INTERVAL];
+  }];
+  [NSRunLoop.mainRunLoop addTimer:self.repeatTimer forMode:NSRunLoopCommonModes];
+}
+
+- (void)stopRepeat
+{
+  [self.repeatTimer invalidate];
+  self.repeatTimer = nil;
+  self.repeatKey = nil;
+}
+
+- (void)deliverKey:(UIKey *)key type:(GdkEventType)type
+{
+  GdkModifierType state = _gdk_ios_keysyms_get_modifiers (key.modifierFlags);
+
+  _gdk_ios_events_set_modifiers (state);
+  _gdk_ios_events_deliver_key (type, (guint) key.keyCode,
+                               _gdk_ios_keysyms_get_keyval (key), state);
+}
+
 - (void)pressesBegan:(NSSet<UIPress *> *)presses withEvent:(UIPressesEvent *)event
 {
   BOOL handled = NO;
 
   for (UIPress *press in presses)
     {
-      if (press.key != nil && !is_typing (press.key))
-        {
-          guint keycode = (guint) press.key.keyCode;
-          guint keyval = _gdk_ios_keysyms_get_keyval (press.key);
-          GdkModifierType state = _gdk_ios_keysyms_get_modifiers (press.key.modifierFlags);
+      UIKey *key = press.key;
 
-          _gdk_ios_events_set_modifiers (state);
-          _gdk_ios_events_deliver_key (GDK_KEY_PRESS, keycode, keyval, state);
-          handled = YES;
-        }
+      if (key == nil || is_typing (key))
+        continue;
+
+      handled = YES;
+      [self stopRepeat];
+      if (!_gdk_ios_keysyms_is_modifier (key))
+        [self repeatKey:key after:KEY_REPEAT_DELAY];
+      [self deliverKey:key type:GDK_KEY_PRESS];
     }
 
   if (!handled)
@@ -178,22 +225,24 @@ is_typing (UIKey *key)
 {
   BOOL handled = NO;
 
+  [self stopRepeat];
   for (UIPress *press in presses)
     {
       if (press.key != nil && !is_typing (press.key))
         {
-          guint keycode = (guint) press.key.keyCode;
-          guint keyval = _gdk_ios_keysyms_get_keyval (press.key);
-          GdkModifierType state = _gdk_ios_keysyms_get_modifiers (press.key.modifierFlags);
-
-          _gdk_ios_events_set_modifiers (state);
-          _gdk_ios_events_deliver_key (GDK_KEY_RELEASE, keycode, keyval, state);
+          [self deliverKey:press.key type:GDK_KEY_RELEASE];
           handled = YES;
         }
     }
 
   if (!handled)
     [super pressesEnded:presses withEvent:event];
+}
+
+/* The app went to the background, for example */
+- (void)pressesCancelled:(NSSet<UIPress *> *)presses withEvent:(UIPressesEvent *)event
+{
+  [self pressesEnded:presses withEvent:event];
 }
 
 @end

@@ -339,3 +339,20 @@ All in the simulator; the phone is still to do.
 - The shell of a GTK app registers the TLS backend when the program is linked
   with `libreios-tls`. A public server was accepted, and a server with its own
   certificate refused ("Unacceptable TLS certificate").
+
+## Results: hardware keyboard and pointer
+
+- Tested in the simulator only: typing, arrows, selecting with Shift, Command+A
+  and Command+X, a shortcut of the program with Control and with Command; on an
+  iPad a click, a right click and scrolling. XCTest sends no delete key.
+- A held key repeats: UIKit reports it once. Not tested, for the same reason.
+- A shortcut is the letter that the layout has on the key.
+- GTK took a letter with Command for text while the keyboard was up. The input
+  method now leaves those to the shortcuts.
+
+## Results: an iPhone 12 Pro Max
+
+- iOS 26.6.2. The scroll test with Vulkan: 99.1% of 875 frames in time, median
+  16.7 ms, 6.2 ms of work. One frame of 380 ms, at the first start.
+- A real iPhone has no locale files, unlike the simulator, so `LANG` cannot be
+  set there. Pango then took "UTF-8" for the language; it now asks iOS.

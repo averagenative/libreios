@@ -232,10 +232,10 @@ _gdk_ios_events_deliver_button (GdkEventType type,
     return;
 
   button_mask = (GdkModifierType) (GDK_BUTTON1_MASK << (button - 1));
+  /* As elsewhere in GDK, the state is the one before the event */
+  state = key_modifiers | button_modifiers;
   if (type == GDK_BUTTON_PRESS)
     button_modifiers |= button_mask;
-
-  state = key_modifiers | button_modifiers;
   _gdk_ios_display_deliver_event (display,
                                   gdk_button_event_new (type,
                                                         GDK_SURFACE (target),

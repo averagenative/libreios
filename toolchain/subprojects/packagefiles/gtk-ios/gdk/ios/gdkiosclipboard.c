@@ -51,6 +51,7 @@ struct _GdkIOSClipboard
 
   gpointer pasteboard; /* UIPasteboard*, owned (__bridge_retained) */
   NSInteger last_change_count;
+  gboolean writing; /* the notification can come before the new count is known */
   gpointer observers[2];
 };
 
@@ -113,7 +114,8 @@ gdk_ios_clipboard_load_contents (GdkIOSClipboard *self)
 static void
 gdk_ios_clipboard_check (GdkIOSClipboard *self)
 {
-  if (gdk_ios_clipboard_get_pasteboard (self).changeCount != self->last_change_count)
+  if (!self->writing &&
+      gdk_ios_clipboard_get_pasteboard (self).changeCount != self->last_change_count)
     gdk_ios_clipboard_load_contents (self);
 }
 
@@ -264,23 +266,23 @@ gdk_ios_clipboard_apply_pasteboard (GdkIOSClipboardWrite *write)
       return;
     }
 
+  write->self->writing = TRUE;
   [pasteboard setItems:@[item]];
+  write->self->writing = FALSE;
   write->self->last_change_count = pasteboard.changeCount;
 }
 
 static void
-gdk_ios_clipboard_write_cb (GObject      *provider,
+gdk_ios_clipboard_write_cb (GObject      *clipboard,
                             GAsyncResult *result,
                             gpointer      data)
 {
   GdkIOSClipboardWrite *write = data;
   GError *error = NULL;
 
-  if (!gdk_content_provider_write_mime_type_finish (GDK_CONTENT_PROVIDER (provider),
-                                                    result,
-                                                    &error))
+  if (!gdk_clipboard_write_finish (GDK_CLIPBOARD (clipboard), result, &error))
     {
-      g_debug ("Failed to write clipboard content: %s", error->message);
+      g_warning ("Failed to write clipboard content: %s", error->message);
       g_clear_error (&error);
     }
 
@@ -354,14 +356,16 @@ gdk_ios_clipboard_send_to_pasteboard (GdkIOSClipboard    *self,
   for (i = 0; i < n_targets; i++)
     *targets[i].stream = (GMemoryOutputStream *) g_memory_output_stream_new_resizable ();
 
+  /* not gdk_content_provider_write_mime_type_async(): a provider of a
+   * GtkTextBuffer, for example, needs a serializer to make text of it */
   for (i = 0; i < n_targets; i++)
-    gdk_content_provider_write_mime_type_async (provider,
-                                                targets[i].mime,
-                                                G_OUTPUT_STREAM (*targets[i].stream),
-                                                G_PRIORITY_DEFAULT,
-                                                NULL,
-                                                gdk_ios_clipboard_write_cb,
-                                                write);
+    gdk_clipboard_write_async (GDK_CLIPBOARD (self),
+                               g_intern_string (targets[i].mime),
+                               G_OUTPUT_STREAM (*targets[i].stream),
+                               G_PRIORITY_DEFAULT,
+                               NULL,
+                               gdk_ios_clipboard_write_cb,
+                               write);
 
   gdk_content_formats_unref (formats);
 }

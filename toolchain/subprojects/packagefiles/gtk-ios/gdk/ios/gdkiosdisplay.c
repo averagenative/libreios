@@ -235,7 +235,11 @@ _gdk_ios_display_surface_at (GdkIOSDisplay *self,
 
           if (x >= surface->x && y >= surface->y &&
               x < surface->x + surface->width &&
-              y < surface->y + surface->height)
+              y < surface->y + surface->height &&
+              /* the handles of a text let touches through */
+              (surface->input_region == NULL ||
+               cairo_region_contains_point (surface->input_region,
+                                            (int) (x - surface->x), (int) (y - surface->y))))
             {
               if (local_x)
                 *local_x = x - surface->x;

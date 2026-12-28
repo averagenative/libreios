@@ -305,6 +305,7 @@ static void
 gdk_ios_surface_set_input_region (GdkSurface *surface,
                                   cairo_region_t *region)
 {
+  /* _gdk_ios_display_surface_at() looks at it */
 }
 
 static void

@@ -159,6 +159,7 @@ characters (NSString *text,
 @property (nonatomic) NSString *composed; /* nil for none */
 @property (nonatomic) NSRange composed_selection;
 @property (nonatomic) int working;        /* the change comes from UIKit */
+@property (nonatomic) BOOL telling;       /* UIKit is hearing of a change */
 @property (nonatomic) guint check;
 @property (nonatomic) GdkIOSDocument *seen; /* what UIKit knows */
 @end
@@ -272,6 +273,8 @@ press_key (guint keycode,
 
 - (void)insertText:(NSString *)text
 {
+  if (self.telling)
+    return;
   [self begin];
   if (self.composed != nil)
     {
@@ -294,6 +297,8 @@ press_key (guint keycode,
 {
   GdkIOSDocument *document = [self document];
 
+  if (self.telling)
+    return;
   [self begin];
   if (self.composed != nil)
     {
@@ -347,6 +352,8 @@ press_key (guint keycode,
   GdkIOSDocument *document;
   NSInteger start, end, cursor, anchor, low, high;
 
+  if (self.telling)
+    return;
   [self begin];
   document = [self document];
   if (document != nil && self.composed != nil)
@@ -418,7 +425,7 @@ press_key (guint keycode,
   GdkIOSDocument *document = [self document];
   NSInteger start, end;
 
-  if (document == nil || range == nil)
+  if (document == nil || range == nil || self.telling)
     return;
   start = [self clamp:range.start in:document];
   end = [self clamp:range.end in:document];
@@ -451,6 +458,8 @@ press_key (guint keycode,
 
 - (void)setMarkedText:(NSString *)text selectedRange:(NSRange)selection
 {
+  if (self.telling)
+    return;
   [self begin];
   if (selection.location == NSNotFound || NSMaxRange (selection) > text.length)
     selection = NSMakeRange (text.length, 0);
@@ -682,7 +691,11 @@ press_key (guint keycode,
   return UITextSmartInsertDeleteTypeNo;
 }
 
-/* The widget changed: by a tap, a key or the program itself */
+/* The widget changed: by a tap, a key or the program itself.
+ *
+ * UIKit wants to know before the change, and finishes the last word then. But
+ * GTK has moved the selection already, and the word would replace what is
+ * selected now. So UIKit can change nothing until it knows the new state. */
 - (void)compare
 {
   GdkIOSDocument *now = [self document], *seen = self.seen;
@@ -692,6 +705,7 @@ press_key (guint keycode,
     return;
   text = now == nil || seen == nil || now.base != seen.base || ![now.text isEqualToString:seen.text];
   selection = text || now.cursor != seen.cursor || now.anchor != seen.anchor;
+  self.telling = YES;
   if (text)
     [self.inputDelegate textWillChange:self];
   if (selection)
@@ -701,6 +715,7 @@ press_key (guint keycode,
     [self.inputDelegate selectionDidChange:self];
   if (text)
     [self.inputDelegate textDidChange:self];
+  self.telling = NO;
 }
 
 @end

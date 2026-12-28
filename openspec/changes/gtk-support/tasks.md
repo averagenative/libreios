@@ -30,7 +30,7 @@ version. "Sim" is the simulator; "phone" is a real iPhone.
 
 ## 4. Touch and a first keyboard
 
-- [ ] 4.1 Write touch sequences and their cancelling; check tap, flick, drag from a button, and long press with XCUITest
+- [x] 4.1 Write touch sequences and their cancelling; check tap, flick, drag from a button, and long press with XCUITest
 - [ ] 4.2 Write the seat, mouse, trackpad and hardware keys (key tables from gtk!10910); check a shortcut in the sim, and a trackpad on an iPad sim
 - [ ] 4.3 Write the input method with `UIKeyInput`, and end the window above the keyboard; check typing, delete, and a field at the bottom of a page
 - [ ] 4.4 Write `examples/gtk-demo`: button, entry, long list, menu, dialog, drawing area; check that its XCUITest passes in the sim and that it is used by hand on the phone
@@ -42,7 +42,7 @@ version. "Sim" is the simulator; "phone" is a real iPhone.
 - [x] 5.1 Implement `UITextInput` over GTK's surrounding text; check corrections and typing in the middle of a text
 - [ ] 5.2 Composed text; check with the Japanese and Chinese keyboards, and dictation on the phone
 - [ ] 5.3 Purposes and hints, with no learning of passwords; check each purpose with a picture
-- [ ] 5.4 Text handles and the edit menu by touch; check select, copy, cut and paste
+- [x] 5.4 Text handles and the edit menu by touch; check select, copy, cut and paste
 
 ## 6. Life on a phone
 

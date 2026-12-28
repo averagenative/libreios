@@ -121,15 +121,18 @@ What works, tested in the simulator:
 
 - taps, drags and flicks; menus and dialogs
 - the on-screen keyboard, with autocorrect, and Japanese typing
+- selecting with two taps or by holding, and cut, copy and paste
 - turning the phone, the safe area, going to the background and back
 - Arabic, Chinese and emoji, in the fonts of iOS
 
 What does not, or is not tested yet:
 
 - touch and typing on a real iPhone, and iPad windows
-- Chinese typing, dictation, copy and paste, a hardware keyboard
+- Chinese typing, dictation, a hardware keyboard
 - drawing with the GPU: GTK draws with Cairo for now
 - VoiceOver, file and photo pickers, video and sound, notifications, libadwaita
+
+iOS asks each time before the app gets text that another app copied.
 
 GTK and iOS share the main thread. A program that blocks it, or runs a private
 `GMainContext` on it, freezes the app.

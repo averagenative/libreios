@@ -1,0 +1,75 @@
+# Tests that touch the app
+
+`simctl` cannot tap, type or turn the phone. This drives installed apps in a
+simulator with XCUITest. Each test is a text file of steps; there is no Xcode
+project.
+
+```sh
+make ui-test SIMULATOR=<udid>                                 # everything here
+tests/ios/run -s <udid> tests/ios/touch.steps my.steps        # only these files
+```
+
+`xcrun simctl list devices` shows the UDIDs. `run` starts the simulator if
+needed, builds the runner once, and needs the apps to be installed. The status
+is not 0 when a step fails or a file did not run, and the output names the step:
+
+    FAIL state.steps:6: expect state.touches = 2: failed - it is "1", not = "2"
+
+Pictures, trees and the log go to `build/ios-tests/out`, with a picture
+and the state file of a failure. Set `UI_BUILD` for another folder. One `run` at a time for
+each folder and simulator.
+
+## Steps
+
+One step on a line, words separated by one space; `#` starts a comment line.
+Coordinates are points from the upper left corner of the window.
+
+| Step | |
+|---|---|
+| `app ID` | the app to test; must come first |
+| `state-file PATH` | in the app's data container; default `Library/Application Support/data/ui-state` |
+| `launch`, `end` | `launch` removes an old state file, and ends an app that runs |
+| `background`, `return` | home button, and back to the app |
+| `tap X Y`, `double-tap X Y`, `long-press X Y SECONDS` | |
+| `drag X Y X2 Y2` | slow, and still before the finger is lifted |
+| `flick X Y X2 Y2` | fast, lifted while moving |
+| `pinch SCALE` | two fingers, over the whole window; below 1 is closer; the scale is rough |
+| `keys TEXT`, `delete` | taps the keys of the English on-screen keyboard |
+| `rotate portrait`, `landscape-left`, `landscape-right` | direction of the device |
+| `appearance dark`, `light` | |
+| `screenshot NAME`, `tree NAME` | the screen, and the accessibility tree |
+| `see LABEL` | waits for it in the accessibility tree |
+| `expect VALUE = VALUE` | also `!=`, `<`, `>`; tries for 5 seconds |
+| `wait SECONDS` | only to check that something does *not* happen |
+
+`expect` knows `window.width`, `window.height`, `keyboard.shown` (0 or 1),
+`keyboard.top`, and `state.KEY`. Numbers are equal within half a point.
+
+## State file
+
+An app without an accessibility tree can write what happened as lines of
+`key=value`. A LibreiOS program writes it to `$HOME/ui-state`. Replace the file
+in one step (`g_file_set_contents()` does), or a test can read half of it.
+
+`expect` is satisfied by the first match. To check that a button was clicked
+once and not twice, `wait 1` before `expect state.clicks = 1`.
+
+## Files
+
+- `run`, `runner.m`: the command, and the XCTest bundle that does the steps
+- `probe.m`: an app that writes down each touch and key, to test the runner
+- `hello.steps`: for `examples/hello`; the other `.steps` use the probe
+- `broken/`: must fail; `make ui-test` checks that it does
+
+## Limits
+
+- Pinch has no place: public API pinches an element, and an app without an
+  accessibility tree has only the window. The fingers start or end near its
+  corners, so close the keyboard first, or one lands on a key. No other touches
+  with two fingers.
+- A system gesture or a call that cancels a touch cannot be made.
+- `run` turns off "hide the keyboard when a hardware keyboard is connected" in
+  the simulator, and puts it and dark mode back at the end.
+- If dark mode never arrives, look at the Settings app: once the simulator
+  itself stayed light until it was restarted.
+- Only for the simulator: the runner reads the app's files from the Mac.

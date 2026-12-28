@@ -1,0 +1,38 @@
+# touches arrive at the point that the step names
+app org.libreios.probe
+launch
+expect state.touches = 0
+expect state.width = window.width
+expect state.height = window.height
+
+tap 100 200
+expect state.touches = 1
+expect state.x = 100
+expect state.y = 200
+expect state.taps = 1
+
+double-tap 300 150
+expect state.touches = 3
+expect state.taps = 2
+expect state.x = 300
+
+long-press 50 300 1
+expect state.touches = 4
+expect state.seconds > 0.9
+
+drag 200 350 200 150
+expect state.touches = 5
+expect state.y = 350
+expect state.end_y = 150
+expect state.speed < 400
+
+flick 200 350 200 150
+expect state.touches = 6
+expect state.end_y = 150
+expect state.speed > 800
+
+pinch 2
+expect state.fingers = 2
+expect state.scale > 1.5
+pinch 0.5
+expect state.scale < 0.7

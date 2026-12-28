@@ -1,0 +1,362 @@
+/* libreios - C programs on GLib as iOS apps
+ * Copyright (C) 2026 Ben Doty
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+/* runner.m - drives an installed app with the steps of text files
+ *
+ * tests/ios/run builds and starts this. Each file is one XCTest case. The
+ * steps are in README.md. Programs in the simulator can read and write the
+ * files of the Mac, so this reads the steps, and the state file of the app,
+ * from there. It appends one line for each file to $UI_OUT/results.
+ */
+
+#import <XCTest/XCTest.h>
+#import <objc/runtime.h>
+
+static const NSTimeInterval kPatience = 5;
+
+@interface Steps : XCTestCase
+@property (nonatomic, strong) NSString *path;
+@property (nonatomic, strong) NSString *step;
+@property (nonatomic, strong) NSString *problem;
+@property (nonatomic, strong) XCUIApplication *app;
+@property (nonatomic, strong) NSString *container;
+@property (nonatomic, strong) NSString *stateFile;
+@property (nonatomic) BOOL running;
+@end
+
+static NSString *
+setting(NSString *name)
+{
+	return NSProcessInfo.processInfo.environment[name] ?: @"";
+}
+
+/* Not a plain sleep: XCTest hears on this run loop that the app has ended */
+static void
+pause_for(NSTimeInterval seconds)
+{
+	[NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:seconds]];
+}
+
+@implementation Steps
+
++ (NSArray<NSInvocation *> *)testInvocations
+{
+	NSMutableArray *all = [NSMutableArray array];
+
+	for (NSString *path in [setting(@"UI_STEPS") componentsSeparatedByString:@"\n"]) {
+		SEL name = NSSelectorFromString([NSString stringWithFormat:@"test_%lu_%@", (unsigned long)all.count,
+			path.lastPathComponent.stringByDeletingPathExtension]);
+		NSInvocation *invocation;
+
+		class_addMethod(self, name, imp_implementationWithBlock(^(Steps *test) { [test runFile:path]; }), "v@:");
+		invocation = [NSInvocation invocationWithMethodSignature:[self instanceMethodSignatureForSelector:name]];
+		invocation.selector = name;
+		[all addObject:invocation];
+	}
+	return all;
+}
+
+- (NSString *)output:(NSString *)name
+{
+	return [setting(@"UI_OUT") stringByAppendingPathComponent:[NSString stringWithFormat:@"%@-%@",
+		self.path.lastPathComponent.stringByDeletingPathExtension, name]];
+}
+
+- (void)report:(NSString *)line
+{
+	FILE *file = fopen([setting(@"UI_OUT") stringByAppendingPathComponent:@"results"].fileSystemRepresentation, "a");
+
+	fprintf(file, "%s\n", line.UTF8String);
+	fclose(file);
+}
+
+/* XCTest calls this for its own failures too, such as a tap without an app */
+- (void)recordIssue:(XCTIssue *)issue
+{
+	if (self.problem == nil) {
+		self.problem = [issue.compactDescription componentsSeparatedByString:@"\n"].firstObject;
+		[self report:[NSString stringWithFormat:@"FAIL %@: %@", self.step, self.problem]];
+		[self screenshot:@"failed"];
+		[NSFileManager.defaultManager copyItemAtPath:[self.container stringByAppendingPathComponent:self.stateFile]
+			toPath:[self output:@"failed-state"] error:NULL];
+	}
+	[super recordIssue:issue];
+}
+
+- (void)screenshot:(NSString *)name
+{
+	[XCUIScreen.mainScreen.screenshot.PNGRepresentation
+		writeToFile:[self output:[name stringByAppendingString:@".png"]] atomically:YES];
+}
+
+- (void)runFile:(NSString *)path
+{
+	NSString *text = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:NULL];
+	NSDate *start = [NSDate date];
+	int number = 0;
+
+	self.continueAfterFailure = NO;
+	self.path = path;
+	self.step = path;
+	self.stateFile = @"Library/Application Support/data/ui-state";
+	XCTAssertNotNil(text, @"cannot read the file");
+	for (NSString *raw in [text componentsSeparatedByString:@"\n"]) {
+		NSString *line = [raw stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
+		NSRange space = [line rangeOfString:@" "];
+
+		number++;
+		if (line.length == 0 || [line hasPrefix:@"#"])
+			continue;
+		self.step = [NSString stringWithFormat:@"%@:%d: %@", path.lastPathComponent, number, line];
+		if (space.location == NSNotFound)
+			[self run:line rest:@""];
+		else
+			[self run:[line substringToIndex:space.location] rest:[line substringFromIndex:space.location + 1]];
+		if (self.running && self.app.state == XCUIApplicationStateNotRunning)
+			XCTFail(@"the app has ended");
+	}
+	[self report:[NSString stringWithFormat:@"ok   %@ (%.1f s)", path.lastPathComponent, -start.timeIntervalSinceNow]];
+}
+
+- (void)tearDown
+{
+	if (XCUIDevice.sharedDevice.orientation != UIDeviceOrientationPortrait)
+		XCUIDevice.sharedDevice.orientation = UIDeviceOrientationPortrait;
+	[self.app terminate];
+	[super tearDown];
+}
+
+/* The point at words @i and @i + 1, from the upper left corner of the window */
+- (XCUICoordinate *)point:(NSArray<NSString *> *)words at:(NSUInteger)i
+{
+	return [[self.app coordinateWithNormalizedOffset:CGVectorMake(0, 0)]
+		coordinateWithOffset:CGVectorMake(words[i].doubleValue, words[i + 1].doubleValue)];
+}
+
+- (XCUIElement *)keyboard { return self.app.keyboards.firstMatch; }
+
+/* A keyboard below the edge of the screen still "exists" */
+- (BOOL)keyboardShown
+{
+	return self.keyboard.exists && CGRectGetMinY(self.keyboard.frame) < CGRectGetMaxY(self.app.frame);
+}
+
+/* Until two pictures in a row are the same: iOS drops touches while it turns
+ * the window, and XCTest does not wait for that. An app that always moves
+ * gets the full time. */
+- (void)settle
+{
+	NSDate *end = [NSDate dateWithTimeIntervalSinceNow:kPatience];
+	NSData *before = nil, *now = nil;
+
+	do {
+		pause_for(0.2);
+		before = now;
+		now = XCUIScreen.mainScreen.screenshot.PNGRepresentation;
+	} while (![now isEqualToData:before] && end.timeIntervalSinceNow > 0);
+}
+
+- (void)needKeyboard
+{
+	[self expect:@"keyboard.shown = 1"];
+	[self settle];
+}
+
+/* What "state.clicks", "window.width", "keyboard.top" stand for; other
+ * words stand for themselves. */
+- (NSString *)value:(NSString *)word
+{
+	if ([word hasPrefix:@"state."]) {
+		NSString *path = [self.container stringByAppendingPathComponent:self.stateFile];
+		NSString *text = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:NULL];
+		NSString *key = [[word substringFromIndex:6] stringByAppendingString:@"="];
+
+		if (text == nil)
+			return @"(no state file)";
+		for (NSString *line in [text componentsSeparatedByString:@"\n"])
+			if ([line hasPrefix:key])
+				return [line substringFromIndex:key.length];
+		return @"(not in the state file)";
+	}
+	if ([word isEqualToString:@"window.width"])
+		return @(self.app.frame.size.width).stringValue;
+	if ([word isEqualToString:@"window.height"])
+		return @(self.app.frame.size.height).stringValue;
+	if ([word isEqualToString:@"keyboard.shown"])
+		return self.keyboardShown ? @"1" : @"0";
+	if ([word isEqualToString:@"keyboard.top"])
+		return self.keyboardShown ? @(CGRectGetMinY(self.keyboard.frame)).stringValue : @"(no keyboard)";
+	return word;
+}
+
+static BOOL
+is_number(
+	NSString	*text,
+	double		*number
+)
+{
+	NSScanner *scanner = [NSScanner scannerWithString:text];
+
+	return [scanner scanDouble:number] && scanner.atEnd;
+}
+
+static BOOL
+compare(
+	NSString	*left,
+	NSString	*operator,
+	NSString	*right
+)
+{
+	double a, b;
+
+	if (is_number(left, &a) && is_number(right, &b)) {
+		if ([operator isEqualToString:@"<"])
+			return a < b;
+		if ([operator isEqualToString:@">"])
+			return a > b;
+		/* points are rounded to pixels */
+		return (fabs(a - b) <= 0.5) == [operator isEqualToString:@"="];
+	}
+	if ([operator isEqualToString:@"="])
+		return [left isEqualToString:right];
+	/* a missing value is not "different", and has no order */
+	return [operator isEqualToString:@"!="] && ![left hasPrefix:@"("] && ![left isEqualToString:right];
+}
+
+/* LEFT OPERATOR RIGHT, tried again until it is true or patience ends */
+- (void)expect:(NSString *)rest
+{
+	NSArray<NSString *> *words = [rest componentsSeparatedByString:@" "];
+	NSDate *end = [NSDate dateWithTimeIntervalSinceNow:kPatience];
+	NSSet *operators = [NSSet setWithObjects:@"=", @"!=", @"<", @">", nil];
+	NSString *left, *right;
+
+	XCTAssert(words.count >= 3 && [operators containsObject:words[1]],
+		@"expect needs: VALUE = VALUE, with =, !=, < or >");
+	for (;;) {
+		left = [self value:words[0]];
+		right = [self value:[[words subarrayWithRange:NSMakeRange(2, words.count - 2)]
+			componentsJoinedByString:@" "]];
+		if (compare(left, words[1], right))
+			return;
+		if (end.timeIntervalSinceNow < 0)
+			break;
+		pause_for(0.1);
+	}
+	XCTFail(@"it is \"%@\", not %@ \"%@\"", left, words[1], right);
+}
+
+/* Taps the key of each letter, as a finger does. English keyboard. */
+- (void)tapKeys:(NSString *)text
+{
+	NSUInteger i;
+
+	for (i = 0; i < text.length; i++) {
+		NSString *letter = [text substringWithRange:NSMakeRange(i, 1)];
+		NSString *name = [letter isEqualToString:@" "] ? @"space" : letter;
+		XCUIElement *key = self.keyboard.keys[name];
+
+		if (!key.exists && ![letter.lowercaseString isEqualToString:letter.uppercaseString] &&
+		    self.keyboard.keys[[letter isEqualToString:letter.lowercaseString] ?
+			letter.uppercaseString : letter.lowercaseString].exists)
+			[self.keyboard.buttons[@"shift"] tap];
+		else if (!key.exists)
+			[self.keyboard.keys[@"more"].firstMatch tap];
+		/* the wait takes a second even when the key is there */
+		XCTAssert(key.exists || [key waitForExistenceWithTimeout:2], @"the keyboard has no key \"%@\"", letter);
+		[key tap];
+	}
+}
+
+- (void)run:(NSString *)verb rest:(NSString *)rest
+{
+	NSDictionary<NSString *, NSNumber *> *numbers = @{ @"tap": @2, @"double-tap": @2, @"long-press": @3,
+		@"drag": @4, @"flick": @4, @"pinch": @1, @"wait": @1 };
+	NSDictionary<NSString *, NSNumber *> *turns = @{ @"portrait": @(UIDeviceOrientationPortrait),
+		@"landscape-left": @(UIDeviceOrientationLandscapeLeft),
+		@"landscape-right": @(UIDeviceOrientationLandscapeRight) };
+	NSArray<NSString *> *words = [rest componentsSeparatedByString:@" "];
+	XCUIDevice *device = XCUIDevice.sharedDevice;
+	double unused;
+
+	if (numbers[verb] != nil) {
+		XCTAssertEqual(words.count, numbers[verb].unsignedIntegerValue, @"wrong number of values");
+		for (NSString *word in words)
+			XCTAssert(is_number(word, &unused), @"\"%@\" is not a number", word);
+	}
+	XCTAssert(self.app != nil || [verb isEqualToString:@"app"], @"the first step must be: app ID");
+
+	if ([verb isEqualToString:@"app"]) {
+		self.app = [[XCUIApplication alloc] initWithBundleIdentifier:rest];
+		self.container = setting([@"UI_DATA_" stringByAppendingString:rest]);
+		XCTAssert(self.container.length > 0, @"the app is not installed");
+	} else if ([verb isEqualToString:@"state-file"]) {
+		self.stateFile = rest;
+	} else if ([verb isEqualToString:@"launch"]) {
+		/* what an earlier run wrote must not pass a test */
+		[NSFileManager.defaultManager removeItemAtPath:
+			[self.container stringByAppendingPathComponent:self.stateFile] error:NULL];
+		[self.app launch];
+		self.running = YES;
+	} else if ([verb isEqualToString:@"end"]) {
+		self.running = NO;
+		[self.app terminate];
+		XCTAssert([self.app waitForState:XCUIApplicationStateNotRunning timeout:kPatience], @"the app still runs");
+	} else if ([verb isEqualToString:@"background"]) {
+		[device pressButton:XCUIDeviceButtonHome];
+		XCTAssert([self.app waitForState:XCUIApplicationStateRunningBackgroundSuspended timeout:kPatience] ||
+			self.app.state == XCUIApplicationStateRunningBackground, @"the app is not in the background");
+	} else if ([verb isEqualToString:@"return"]) {
+		[self.app activate];
+		XCTAssert([self.app waitForState:XCUIApplicationStateRunningForeground timeout:kPatience],
+			@"the app did not come back");
+	} else if ([verb isEqualToString:@"tap"]) {
+		[[self point:words at:0] tap];
+	} else if ([verb isEqualToString:@"double-tap"]) {
+		[[self point:words at:0] doubleTap];
+	} else if ([verb isEqualToString:@"long-press"]) {
+		[[self point:words at:0] pressForDuration:words[2].doubleValue];
+	} else if ([verb isEqualToString:@"drag"]) {
+		/* slow, and still at the end: nothing goes on by itself */
+		[[self point:words at:0] pressForDuration:0.05 thenDragToCoordinate:[self point:words at:2]
+			withVelocity:200 thenHoldForDuration:0.3];
+	} else if ([verb isEqualToString:@"flick"]) {
+		[[self point:words at:0] pressForDuration:0 thenDragToCoordinate:[self point:words at:2]
+			withVelocity:2000 thenHoldForDuration:0];
+	} else if ([verb isEqualToString:@"pinch"]) {
+		double scale = words[0].doubleValue;
+
+		[self.app pinchWithScale:scale velocity:scale < 1 ? -1 : 1];
+	} else if ([verb isEqualToString:@"keys"]) {
+		[self needKeyboard];
+		[self tapKeys:rest];
+	} else if ([verb isEqualToString:@"delete"]) {
+		[self needKeyboard];
+		[self.keyboard.keys[@"delete"] tap];
+	} else if ([verb isEqualToString:@"rotate"]) {
+		XCTAssertNotNil(turns[rest], @"rotate needs portrait, landscape-left or landscape-right");
+		device.orientation = turns[rest].integerValue;
+		[self settle];
+	} else if ([verb isEqualToString:@"appearance"]) {
+		XCTAssert([rest isEqualToString:@"dark"] || [rest isEqualToString:@"light"], @"dark or light");
+		device.appearance = [rest isEqualToString:@"dark"] ? XCUIDeviceAppearanceDark : XCUIDeviceAppearanceLight;
+	} else if ([verb isEqualToString:@"screenshot"]) {
+		[self screenshot:rest];
+	} else if ([verb isEqualToString:@"tree"]) {
+		[self.app.debugDescription writeToFile:[self output:[rest stringByAppendingString:@".txt"]]
+			atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+	} else if ([verb isEqualToString:@"see"]) {
+		XCTAssert([[self.app descendantsMatchingType:XCUIElementTypeAny][rest].firstMatch
+			waitForExistenceWithTimeout:kPatience], @"it is not in the accessibility tree");
+	} else if ([verb isEqualToString:@"wait"]) {
+		pause_for(rest.doubleValue);
+	} else if ([verb isEqualToString:@"expect"]) {
+		[self expect:rest];
+	} else {
+		XCTFail(@"unknown step");
+	}
+}
+
+@end

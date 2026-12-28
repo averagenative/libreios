@@ -20,9 +20,13 @@
 #pragma once
 
 #include "gtk/gtkimcontext.h"
+#include "gtk/gtkwidget.h"
 
 G_BEGIN_DECLS
 
 GType gtk_im_context_ios_get_type (void) G_GNUC_CONST;
+
+/* the widget that is typed into, or NULL */
+GtkWidget *gtk_im_context_ios_get_active_widget (void);
 
 G_END_DECLS

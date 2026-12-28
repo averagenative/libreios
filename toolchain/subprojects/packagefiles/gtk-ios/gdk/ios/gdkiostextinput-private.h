@@ -74,6 +74,13 @@ void _gdk_ios_text_input_changed (gpointer                data);
 /* accept what is being composed */
 void _gdk_ios_text_input_finish  (gpointer                data);
 gboolean _gdk_ios_text_input_is_active (void);
+/* the data of the last start(), NULL after stop() */
+gpointer _gdk_ios_text_input_get_client (void);
+/* the AccessKit adapter of SURFACE, and where the widget is; returns the view */
+gpointer _gdk_ios_text_input_set_adapter (gpointer            adapter,
+                                          GdkSurface         *surface,
+                                          const GdkRectangle *area);
+void     _gdk_ios_text_input_clear_adapter (gpointer         adapter);
 
 /* One entry of the menu of a text: the name of an action and its label. */
 typedef struct

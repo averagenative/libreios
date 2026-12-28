@@ -953,7 +953,18 @@
    set_flag_from_state (ctx, GTK_ACCESSIBLE_STATE_BUSY,
                         accesskit_node_set_busy, node);
    set_flag_from_state (ctx, GTK_ACCESSIBLE_STATE_DISABLED,
-@@ -1798,6 +1929,22 @@
+@@ -1792,12 +1923,33 @@
+       if (GTK_IS_WIDGET (accessible))
+         {
+           tooltip_text = gtk_widget_get_tooltip_text (GTK_WIDGET (accessible));
++#ifdef GDK_WINDOWING_IOS
++          /* a text field is known by its hint, as those of iOS */
++          if (!tooltip_text && gtk_at_context_has_accessible_property (ctx, GTK_ACCESSIBLE_PROPERTY_PLACEHOLDER))
++            tooltip_text = gtk_string_accessible_value_get (gtk_at_context_get_accessible_property (ctx, GTK_ACCESSIBLE_PROPERTY_PLACEHOLDER));
++#endif
+           if (tooltip_text)
+             accesskit_node_set_label (node, tooltip_text);
+         }
        else
          tooltip_text = NULL;
  
@@ -976,7 +987,18 @@
        if (!tooltip_text && gtk_at_context_is_nested_button (ctx))
          {
            GtkAccessible *parent = gtk_accessible_get_accessible_parent (accessible);
-@@ -1816,6 +1963,9 @@
+@@ -1810,12 +1962,19 @@
+         }
+     }
+ 
+-  if (GTK_IS_LABEL (accessible))
++  if (GTK_IS_LABEL (accessible) && GTK_IS_TEXT (gtk_widget_get_parent (GTK_WIDGET (accessible))))
+     {
++      /* the placeholder of an entry is not a part of its text */
++    }
++  else if (GTK_IS_LABEL (accessible))
++    {
+       GtkLabel *label = GTK_LABEL (accessible);
        PangoLayout *layout = gtk_label_get_layout (label);
        float x, y;
  
@@ -988,34 +1010,40 @@
      }
 --- a/gtk/a11y/gtkaccesskitroot.c
 +++ b/gtk/a11y/gtkaccesskitroot.c
-@@ -30,6 +30,8 @@
+@@ -30,6 +30,11 @@
  #include "win32/gdkwin32.h"
  #elif defined(GDK_WINDOWING_MACOS)
  #include "macos/gdkmacos.h"
 +#elif defined(GDK_WINDOWING_IOS)
 +#include "ios/gdkiossurface-private.h"
++#include "ios/gdkiostextinput-private.h"
++#include "gtkeditable.h"
++#include "gtkimcontextiosprivate.h"
  #endif
  
  #include <accesskit.h>
-@@ -50,6 +52,8 @@
+@@ -50,6 +55,10 @@
    accesskit_windows_subclassing_adapter *adapter;
  #elif defined(GDK_WINDOWING_MACOS)
    accesskit_macos_subclassing_adapter *adapter;
 +#elif defined(GDK_WINDOWING_IOS)
 +  accesskit_ios_subclassing_adapter *adapter;
++  guint32 text_input_id; /* what is typed into, 0 for none */
++  GdkRectangle text_input_area;
  #elif defined(GDK_WINDOWING_WAYLAND) || defined(GDK_WINDOWING_X11)
    accesskit_unix_adapter *adapter;
  #endif
-@@ -78,6 +82,8 @@
+@@ -78,6 +87,9 @@
    g_clear_pointer (&self->adapter, accesskit_windows_subclassing_adapter_free);
  #elif defined(GDK_WINDOWING_MACOS)
    g_clear_pointer (&self->adapter, accesskit_macos_subclassing_adapter_free);
 +#elif defined(GDK_WINDOWING_IOS)
++  _gdk_ios_text_input_clear_adapter (self->adapter);
 +  g_clear_pointer (&self->adapter, accesskit_ios_subclassing_adapter_free);
  #elif defined(GDK_WINDOWING_WAYLAND) || defined(GDK_WINDOWING_X11)
    g_clear_pointer (&self->adapter, accesskit_unix_adapter_free);
  #endif
-@@ -213,13 +219,13 @@
+@@ -213,13 +225,13 @@
    gtk_at_context_realize (root_ctx);
    add_subtree_to_update (self, update, root);
    root_id = gtk_accesskit_context_get_id (GTK_ACCESSKIT_CONTEXT (root_ctx));
@@ -1031,7 +1059,7 @@
  static accesskit_tree_update *
  request_initial_tree_main_thread (void *data)
  {
-@@ -246,6 +252,12 @@
+@@ -246,6 +258,12 @@
                                                            factory, self);
    if (events)
      accesskit_macos_queued_events_raise (events);
@@ -1044,7 +1072,7 @@
  #elif defined(GDK_WINDOWING_WAYLAND) || defined(GDK_WINDOWING_X11)
    accesskit_unix_adapter_update_if_active (self->adapter, factory, self);
  #endif
-@@ -284,9 +296,9 @@
+@@ -284,9 +302,9 @@
  {
    DoActionData *data = data_generic;
  
@@ -1056,7 +1084,7 @@
        GtkAccessKitContext *accesskit_ctx =
          g_hash_table_lookup (data->root->contexts, GUINT_TO_POINTER (id));
  
-@@ -310,7 +322,7 @@
+@@ -310,7 +328,7 @@
    g_idle_add_once (do_action_main_thread, main_thread_data);
  }
  
@@ -1065,7 +1093,7 @@
  static void
  add_context_to_unrealize_queue (gpointer key,
                                  gpointer value,
-@@ -355,7 +367,7 @@
+@@ -355,7 +373,7 @@
  gtk_accesskit_root_constructed (GObject *gobject)
  {
    GtkAccessKitRoot *self = GTK_ACCESSKIT_ROOT (gobject);
@@ -1074,7 +1102,7 @@
    GdkSurface *surface = gtk_native_get_surface (GTK_NATIVE (self->root_widget));
  #endif
  #if defined(GDK_WINDOWING_MACOS)
-@@ -376,6 +388,13 @@
+@@ -376,6 +394,13 @@
      accesskit_macos_subclassing_adapter_for_window (window,
                                                      request_initial_tree_main_thread,
                                                      self, do_action, self);
@@ -1088,6 +1116,77 @@
  #elif defined(GDK_WINDOWING_WAYLAND) || defined(GDK_WINDOWING_X11)
    self->adapter =
      accesskit_unix_adapter_new (request_initial_tree_other_thread, self,
+@@ -560,6 +585,60 @@
+   queue_tree_update (self);
+ }
+ 
++#ifdef GDK_WINDOWING_IOS
++/* VoiceOver reads, moves in and types into the text of the view that has the
++ * keyboard. AccessKit has to know to which node it belongs. */
++static void
++update_text_input (GtkAccessKitRoot *self)
++{
++  GtkWidget *widget = gtk_im_context_ios_get_active_widget ();
++  GtkWidget *root = GTK_WIDGET (self->root_widget), *text = widget;
++  GtkATContext *ctx = NULL;
++  graphene_rect_t bounds;
++  GdkRectangle area = { 0, 0, 0, 0 };
++  guint32 id = 0;
++  double x, y;
++
++  /* a GtkText in an entry has no element of its own */
++  if (GTK_IS_TEXT (widget))
++    for (GtkWidget *parent = gtk_widget_get_parent (widget); parent != NULL; parent = gtk_widget_get_parent (parent))
++      if (GTK_IS_EDITABLE (parent))
++        {
++          text = parent;
++          break;
++        }
++
++  if (self->did_initial_update && text != NULL && GTK_WIDGET (gtk_widget_get_root (text)) == root &&
++      gtk_widget_compute_bounds (text, root, &bounds))
++    {
++      ctx = gtk_accessible_get_at_context (GTK_ACCESSIBLE (text));
++      if (GTK_IS_ACCESSKIT_CONTEXT (ctx) && gtk_at_context_is_realized (ctx))
++        id = gtk_accesskit_context_get_id (GTK_ACCESSKIT_CONTEXT (ctx));
++      g_clear_object (&ctx);
++      gtk_native_get_surface_transform (GTK_NATIVE (root), &x, &y);
++      area = (GdkRectangle) { bounds.origin.x + x, bounds.origin.y + y, bounds.size.width, bounds.size.height };
++    }
++
++  if (id == self->text_input_id && gdk_rectangle_equal (&area, &self->text_input_area))
++    return;
++
++  if (id != 0)
++    {
++      gpointer view = _gdk_ios_text_input_set_adapter (self->adapter, gtk_native_get_surface (GTK_NATIVE (root)), &area);
++
++      if (view != NULL)
++        accesskit_ios_subclassing_adapter_set_text_input_view (self->adapter, view, id, ACCESSKIT_TREE_ID_ROOT);
++    }
++  else
++    {
++      accesskit_ios_subclassing_adapter_clear_text_input_view (self->adapter);
++      _gdk_ios_text_input_clear_adapter (self->adapter);
++    }
++  self->text_input_id = id;
++  self->text_input_area = area;
++}
++#endif
++
+ void
+ gtk_accesskit_root_update_tree (GtkAccessKitRoot *self)
+ {
+@@ -573,6 +652,9 @@
+       update_if_active (self, build_full_update);
+       self->did_initial_update = TRUE;
+     }
++#ifdef GDK_WINDOWING_IOS
++  update_text_input (self);
++#endif
+ }
+ 
+ void
 --- a/gtk/compose/meson.build
 +++ b/gtk/compose/meson.build
 @@ -4,4 +4,5 @@

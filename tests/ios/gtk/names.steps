@@ -17,6 +17,14 @@ drag 200 420 200 800
 expect state.scroll = 0
 wait 1
 touch Row 2
+# what is typed is the text of the field, without its hint
+touch Type here
+wait 1
+key a
+key b
+expect state.text = ab
+wait 1
+value Type here = ab
 touch Menu
 wait 1
 touch Form

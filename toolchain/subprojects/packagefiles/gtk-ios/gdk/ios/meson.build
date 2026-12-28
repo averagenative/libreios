@@ -39,6 +39,6 @@ libgdk_ios = static_library('gdk-ios',
   sources: [ gdk_ios_sources, gdk_gen_headers ],
   include_directories: [ confinc, gdkinc, ],
   c_args: [ libgdk_c_args, common_cflags, '-xobjective-c', '-fobjc-arc', ],
-  dependencies: [ gdk_deps, gdk_ios_deps, ],
+  dependencies: [ gdk_deps, gdk_ios_deps, accesskit_dep, ],
   gnu_symbol_visibility: symbol_visibility,
 )

@@ -42,6 +42,7 @@ Coordinates are points from the upper left corner of the window.
 | `key command shift a` | a key of a hardware keyboard; also `left`, `tab`, `return`, `escape` and others |
 | `click X Y`, `right-click X Y`, `scroll X Y DX DY` | a mouse or trackpad, on an iPad only |
 | `screenshot NAME`, `tree NAME` | the screen, and the accessibility tree |
+| `value NAME = TEXT` | what VoiceOver reads after the name of a control |
 | `see LABEL`, `touch LABEL` | waits for it in the accessibility tree, and touches it |
 | `menu LABEL` | chooses from the menu over a text |
 | `answer LABEL` | touches a button in a question of iOS, for a permission |

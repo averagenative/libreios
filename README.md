@@ -162,8 +162,8 @@ What does not, or is not tested yet:
 - Chinese typing, dictation
 - the pickers with iCloud Drive
 - push messages
-- VoiceOver by ear: the names, kinds and places of the controls reach iOS, but
-  nobody has listened to it yet
+- VoiceOver by ear: the names, kinds, places and texts of the controls reach iOS,
+  but nobody has listened to it yet
 - recording sound (refusing it is tested), and video beside the sound of another
   app, on a phone
 

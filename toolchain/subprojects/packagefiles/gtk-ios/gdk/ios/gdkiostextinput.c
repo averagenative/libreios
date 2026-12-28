@@ -21,6 +21,10 @@
 
 #import <UIKit/UIKit.h>
 
+#ifdef HAVE_ACCESSKIT
+#include <accesskit.h>
+#endif
+
 #include "gdkkeysyms.h"
 
 #include "gdkiosevents-private.h"
@@ -38,6 +42,36 @@
  * here, as it is not yet in the widget; UIKit sees it at the cursor.
  *
  * Positions are UTF-16 units, counted from GdkIOSText.base. */
+
+#ifdef HAVE_ACCESSKIT
+
+/* VoiceOver asks for the text through AccessKit, which knows its own kind of
+ * positions only. */
+
+static UITextPosition *
+make_position (NSInteger offset)
+{
+  return (__bridge_transfer UITextPosition *) accesskit_ios_text_position_new ((size_t) MAX (offset, 0));
+}
+
+static UITextRange *
+make_range (NSInteger a,
+            NSInteger b)
+{
+  return (__bridge_transfer UITextRange *) accesskit_ios_text_range_new ((size_t) MAX (MIN (a, b), 0),
+                                                                         (size_t) MAX (MAX (a, b), 0));
+}
+
+static NSInteger
+offset_of (UITextPosition *position)
+{
+  size_t offset = 0;
+
+  accesskit_ios_text_position_index ((__bridge void *) position, &offset);
+  return (NSInteger) offset;
+}
+
+#else
 
 @interface GdkIOSTextPosition : UITextPosition
 @property (nonatomic) NSInteger offset;
@@ -63,7 +97,7 @@
 @property (nonatomic) NSInteger to;
 @end
 
-static GdkIOSTextPosition *
+static UITextPosition *
 make_position (NSInteger offset)
 {
   GdkIOSTextPosition *position = [GdkIOSTextPosition new];
@@ -72,7 +106,7 @@ make_position (NSInteger offset)
   return position;
 }
 
-static GdkIOSTextRange *
+static UITextRange *
 make_range (NSInteger a,
             NSInteger b)
 {
@@ -113,6 +147,14 @@ make_range (NSInteger a,
 }
 
 @end
+
+static NSInteger
+offset_of (UITextPosition *position)
+{
+  return ((GdkIOSTextPosition *) position).offset;
+}
+
+#endif
 
 /* What UIKit sees: the text of the widget with the composed text in it. */
 @interface GdkIOSDocument : NSObject
@@ -170,6 +212,7 @@ characters (NSString *text,
 @property (nonatomic) BOOL telling;       /* UIKit is hearing of a change */
 @property (nonatomic) guint check;
 @property (nonatomic) GdkIOSDocument *seen; /* what UIKit knows */
+@property (nonatomic) gpointer adapter;   /* of AccessKit, for the window of the text; NULL for none */
 @end
 
 static GdkIOSTextInput *text_input;
@@ -231,7 +274,7 @@ press_key (guint keycode,
 
 - (NSInteger)clamp:(UITextPosition *)position in:(GdkIOSDocument *)document
 {
-  return CLAMP (((GdkIOSTextPosition *) position).offset - document.base, 0, (NSInteger) document.text.length);
+  return CLAMP (offset_of (position) - document.base, 0, (NSInteger) document.text.length);
 }
 
 /* a position in DOCUMENT as characters of the widget's text */
@@ -340,6 +383,34 @@ press_key (guint keycode,
   if (to > from)
     self.client->remove (self.client_data, from - cursor, to - from);
 }
+
+/* VoiceOver */
+
+- (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event
+{
+  return nil; /* touches are for GTK */
+}
+
+- (NSString *)accessibilityValue
+{
+  NSString *text = [self document].text;
+
+  return self.traits.secret ? [@"" stringByPaddingToLength:text.length withString:@"\u2022" startingAtIndex:0] : text;
+}
+
+#ifdef HAVE_ACCESSKIT
+/* to the element of the text widget, which has the name and the place */
+- (void)accessibilityElementDidBecomeFocused
+{
+  accesskit_ios_queued_events *events = NULL;
+
+  [super accessibilityElementDidBecomeFocused];
+  if (self.adapter != NULL && [self accessibilityElementIsFocused])
+    events = accesskit_ios_subclassing_adapter_redirect_accessibility_focus (self.adapter);
+  if (events != NULL)
+    accesskit_ios_queued_events_raise (events);
+}
+#endif
 
 /* Reading and replacing */
 
@@ -504,13 +575,13 @@ press_key (guint keycode,
 
 - (UITextRange *)textRangeFromPosition:(UITextPosition *)from toPosition:(UITextPosition *)to
 {
-  return make_range (((GdkIOSTextPosition *) from).offset, ((GdkIOSTextPosition *) to).offset);
+  return make_range (offset_of (from), offset_of (to));
 }
 
 - (UITextPosition *)positionFromPosition:(UITextPosition *)position offset:(NSInteger)offset
 {
   GdkIOSDocument *document = [self document];
-  NSInteger place = ((GdkIOSTextPosition *) position).offset + offset;
+  NSInteger place = offset_of (position) + offset;
 
   if (document == nil || place < document.base || place > document.base + (NSInteger) document.text.length)
     return nil;
@@ -536,14 +607,14 @@ press_key (guint keycode,
 
 - (NSComparisonResult)comparePosition:(UITextPosition *)a toPosition:(UITextPosition *)b
 {
-  NSInteger x = ((GdkIOSTextPosition *) a).offset, y = ((GdkIOSTextPosition *) b).offset;
+  NSInteger x = offset_of (a), y = offset_of (b);
 
   return x < y ? NSOrderedAscending : x > y ? NSOrderedDescending : NSOrderedSame;
 }
 
 - (NSInteger)offsetFromPosition:(UITextPosition *)from toPosition:(UITextPosition *)to
 {
-  return ((GdkIOSTextPosition *) to).offset - ((GdkIOSTextPosition *) from).offset;
+  return offset_of (to) - offset_of (from);
 }
 
 - (UITextPosition *)positionWithinRange:(UITextRange *)range
@@ -555,11 +626,11 @@ press_key (guint keycode,
 - (UITextRange *)characterRangeByExtendingPosition:(UITextPosition *)position
                                        inDirection:(UITextLayoutDirection)direction
 {
-  NSInteger offset = ((GdkIOSTextPosition *) position).offset;
+  NSInteger offset = offset_of (position);
 
   return direction == UITextLayoutDirectionLeft || direction == UITextLayoutDirectionUp
              ? make_range ([self document].base, offset)
-             : make_range (offset, ((GdkIOSTextPosition *) self.endOfDocument).offset);
+             : make_range (offset, offset_of (self.endOfDocument));
 }
 
 - (NSWritingDirection)baseWritingDirectionForPosition:(UITextPosition *)position
@@ -637,16 +708,16 @@ press_key (guint keycode,
 
 - (UITextPosition *)closestPositionToPoint:(CGPoint)point withinRange:(UITextRange *)range
 {
-  GdkIOSTextPosition *position = (GdkIOSTextPosition *) [self closestPositionToPoint:point];
+  NSInteger offset = offset_of ([self closestPositionToPoint:point]);
 
-  return make_position (CLAMP (position.offset, ((GdkIOSTextRange *) range).from, ((GdkIOSTextRange *) range).to));
+  return make_position (CLAMP (offset, offset_of (range.start), offset_of (range.end)));
 }
 
 - (UITextRange *)characterRangeAtPoint:(CGPoint)point
 {
-  NSInteger offset = ((GdkIOSTextPosition *) [self closestPositionToPoint:point]).offset;
+  NSInteger offset = offset_of ([self closestPositionToPoint:point]);
 
-  return make_range (offset, MIN (offset + 1, ((GdkIOSTextPosition *) self.endOfDocument).offset));
+  return make_range (offset, MIN (offset + 1, offset_of (self.endOfDocument)));
 }
 
 - (id<UITextInputTokenizer>)tokenizer
@@ -886,7 +957,8 @@ _gdk_ios_text_menu_show (GdkSurface           *surface,
   text_input.menu_owner = owner;
   text_input.menu_closed = 0;
   gdk_surface_get_origin (surface, &x, &y);
-  text_input.menu_area = CGRectMake (x + area->x, y + area->y, area->width, area->height);
+  text_input.menu_area = [text_input convertRect:CGRectMake (x + area->x, y + area->y, area->width, area->height)
+                                        fromView:(__bridge UIView *) _gdk_ios_root_get_root_view ()];
   [text_input.menu presentEditMenuWithConfiguration:
     [UIEditMenuConfiguration configurationWithIdentifier:nil
                                              sourcePoint:CGPointMake (CGRectGetMidX (text_input.menu_area),
@@ -922,6 +994,9 @@ _gdk_ios_text_input_start (const GdkIOSTextTraits *traits,
   gboolean changed;
 
   ensure_text_input ();
+
+  if (text_input.window == nil)
+    [(__bridge UIView *) _gdk_ios_root_get_root_view () addSubview:text_input];
 
   old = text_input.traits;
   changed = old.keyboard != traits->keyboard || old.capitals != traits->capitals ||
@@ -966,6 +1041,46 @@ _gdk_ios_text_input_stop (gpointer data)
   text_input.composed = nil;
   text_input.seen = nil;
   g_idle_add (hide_when_unused, NULL);
+}
+
+gpointer
+_gdk_ios_text_input_get_client (void)
+{
+  return text_input != nil ? text_input.client_data : NULL;
+}
+
+/* The view goes where the text widget is, as VoiceOver looks there */
+gpointer
+_gdk_ios_text_input_set_adapter (gpointer            adapter,
+                                 GdkSurface         *surface,
+                                 const GdkRectangle *area)
+{
+  UIView *view;
+
+  if (text_input == nil)
+    return NULL;
+
+  text_input.adapter = adapter;
+  view = (__bridge UIView *) GDK_IOS_SURFACE (surface)->view;
+  if (text_input.superview != view)
+    {
+      BOOL typing = text_input.isFirstResponder;
+
+      [view addSubview:text_input];
+      if (typing && !text_input.isFirstResponder)
+        [text_input becomeFirstResponder];
+    }
+  text_input.frame = CGRectMake (area->x, area->y, MAX (area->width, 1), MAX (area->height, 1));
+
+  return (__bridge gpointer) text_input;
+}
+
+void
+_gdk_ios_text_input_clear_adapter (gpointer adapter)
+{
+  /* the text of another window may have it by now */
+  if (text_input != nil && text_input.adapter == adapter)
+    text_input.adapter = NULL;
 }
 
 gboolean

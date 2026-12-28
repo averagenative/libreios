@@ -420,6 +420,15 @@ compare(
 	} else if ([verb isEqualToString:@"tree"]) {
 		[self.app.debugDescription writeToFile:[self output:[rest stringByAppendingString:@".txt"]]
 			atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+	} else if ([verb isEqualToString:@"value"]) {
+		/* what VoiceOver reads after the name: value NAME = TEXT */
+		NSArray<NSString *> *sides = [rest componentsSeparatedByString:@" = "];
+		XCUIElement *element;
+
+		XCTAssert(sides.count == 2, @"value needs NAME = TEXT");
+		element = [self.app descendantsMatchingType:XCUIElementTypeAny][sides[0]].firstMatch;
+		XCTAssert([element waitForExistenceWithTimeout:kPatience], @"it is not in the accessibility tree");
+		XCTAssertEqualObjects(([NSString stringWithFormat:@"%@", element.value]), sides[1]);
 	} else if ([verb isEqualToString:@"see"]) {
 		XCTAssert([[self.app descendantsMatchingType:XCUIElementTypeAny][rest].firstMatch
 			waitForExistenceWithTimeout:kPatience], @"it is not in the accessibility tree");

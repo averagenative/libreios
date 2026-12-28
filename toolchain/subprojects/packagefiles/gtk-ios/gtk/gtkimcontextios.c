@@ -265,6 +265,14 @@ get_traits (GtkIMContextIOS *self)
   return traits;
 }
 
+GtkWidget *
+gtk_im_context_ios_get_active_widget (void)
+{
+  GtkIMContextIOS *self = _gdk_ios_text_input_get_client ();
+
+  return self != NULL ? self->widget : NULL;
+}
+
 static void
 update (GtkIMContextIOS *self)
 {

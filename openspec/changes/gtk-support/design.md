@@ -394,7 +394,10 @@ All in the simulator; the phone is still to do.
 - accesskit-c 0.24.0 with its iOS adapter, one for the view of each GTK window.
   GTK 4.24 asks for 0.18: three calls had to change.
 - `tests/ios/gtk/names.steps` finds and presses a button, a menu and its entry by
-  name. Not yet heard with VoiceOver itself, and typing with it is not connected.
+  name. Not yet heard with VoiceOver itself.
+- The view with the keyboard is tied to the element of the text widget, so iOS
+  sees which field is typed into. Its positions are those of AccessKit.
+- The hint of an entry names it, and is no longer a part of its text.
 - iOS sees an element with actions as one, without what is in it. GTK lists its
   internal actions, as `window.close`, on windows; they are left out on iOS.
 - A list row is named after the labels in it, and a label always has its text:

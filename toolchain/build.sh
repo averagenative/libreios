@@ -44,7 +44,7 @@ setup_target() {
 
 build_target() {
 	local target=$1
-	meson compile -C "$out/build/$target" -j "$jobs" --ninja-args=-k,0
+	meson compile -C "$out/build/$target" -j "${LIBREIOS_JOBS:-$jobs}" --ninja-args=-k,0
 	meson install -C "$out/build/$target" --quiet
 }
 

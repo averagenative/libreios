@@ -18,6 +18,8 @@ project('libreios-toolchain', 'c',
 
 toolchain_deps = ['glib-2.0', 'gio-2.0', 'gio-unix-2.0', 'gmodule-2.0', 'yaml-0.1', 'json-glib-1.0']
 if meson.is_cross_build()
+  # GTK first: its own wraps (cairo, harfbuzz, ...) become the ones in use
+  toolchain_deps = ['gtk4'] + toolchain_deps
   toolchain_deps += [
     'openssl',
     'sqlite3',

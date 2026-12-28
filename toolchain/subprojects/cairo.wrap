@@ -1,0 +1,11 @@
+# GTK's wrap at the commit of its tag 1.18.2, with CoreGraphics on iOS
+[wrap-git]
+directory = cairo
+url = https://gitlab.freedesktop.org/cairo/cairo.git
+revision = 200441e6855854eb4dbf338e44d67b00ababe07f
+depth = 1
+diff_files = cairo/ios-quartz.patch
+
+[provide]
+cairo = libcairo_dep
+cairo-gobject = libcairogobject_dep

@@ -1,0 +1,10 @@
+[wrap-git]
+directory = gdk-pixbuf
+url = https://gitlab.gnome.org/GNOME/gdk-pixbuf.git
+# tag 2.43.3
+revision = 7df9a8ba0a04ed3dd46f4e5fda5f888288c25c5b
+depth = 1
+
+[provide]
+dependency_names = gdk-pixbuf-2.0
+program_names = gdk-pixbuf-query-loaders, gdk-pixbuf-pixdata, gdk-pixbuf-csource, gdk-pixbuf-thumbnailer

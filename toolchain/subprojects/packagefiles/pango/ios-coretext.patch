@@ -1,0 +1,41 @@
+--- a/meson.build
++++ b/meson.build
+@@ -343,6 +343,13 @@
+ endif
+ 
+ has_core_text = false
++if host_system == 'darwin' and subsystem.startswith('ios')
++  coretext_deps = dependency('appleframeworks', modules: [ 'CoreFoundation', 'CoreGraphics', 'CoreText' ])
++  has_core_text = true
++  pango_conf.set('HAVE_CORE_TEXT', 1)
++  pango_deps += coretext_deps
++endif
++
+ if host_system == 'darwin' and subsystem == 'macos'
+   # for viewer-cocoa.m
+   add_languages('objc', native : false)
+@@ -565,8 +572,11 @@
+ pango_inc = include_directories('pango')
+ 
+ subdir('pango')
+-subdir('utils')
+-subdir('tools')
++# no command line programs on iOS
++if not subsystem.startswith('ios')
++  subdir('utils')
++  subdir('tools')
++endif
+ subdir('docs')
+ if get_option('build-testsuite')
+   subdir('tests')
+--- a/pango/meson.build
++++ b/pango/meson.build
+@@ -514,7 +514,7 @@
+     pangocairo_deps += libpangowin32_dep
+   endif
+ 
+-  if host_system == 'darwin' and subsystem == 'macos' and pango_font_backends.contains('quartz')
++  if has_core_text and pango_font_backends.contains('quartz')
+     pangocairo_sources += [
+       'pangocoretext.c',
+       'pangocoretext-fontmap.c',

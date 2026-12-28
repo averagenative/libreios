@@ -1,0 +1,226 @@
+--- a/gdk/gdkconfig.h.meson
++++ b/gdk/gdkconfig.h.meson
+@@ -14,6 +14,7 @@
+ #mesondefine GDK_WINDOWING_ANDROID
+ #mesondefine GDK_WINDOWING_BROADWAY
+ #mesondefine GDK_WINDOWING_MACOS
++#mesondefine GDK_WINDOWING_IOS
+ #mesondefine GDK_WINDOWING_WAYLAND
+ #mesondefine GDK_WINDOWING_WIN32
+ 
+--- a/gdk/gdkdisplaymanager.c
++++ b/gdk/gdkdisplaymanager.c
+@@ -40,6 +40,10 @@
+ #include "android/gdkandroiddisplay-private.h"
+ #endif
+ 
++#ifdef GDK_WINDOWING_IOS
++#include "ios/gdkiosdisplay-private.h"
++#endif
++
+ #ifdef GDK_WINDOWING_BROADWAY
+ #include "broadway/gdkprivate-broadway.h"
+ #endif
+@@ -268,6 +272,9 @@
+ static GdkBackend gdk_backends[] = {
+ #ifdef GDK_WINDOWING_ANDROID
+   { "android", _gdk_android_display_open },
++#endif
++#ifdef GDK_WINDOWING_IOS
++  { "ios",     _gdk_ios_display_open },
+ #endif
+ #ifdef GDK_WINDOWING_MACOS
+   { "macos",   _gdk_macos_display_open },
+--- a/gdk/meson.build
++++ b/gdk/meson.build
+@@ -188,6 +188,7 @@
+ gdkconfig_cdata.set('GDK_WINDOWING_WIN32', win32_enabled)
+ gdkconfig_cdata.set('GDK_WINDOWING_BROADWAY', broadway_enabled)
+ gdkconfig_cdata.set('GDK_WINDOWING_MACOS', macos_enabled)
++gdkconfig_cdata.set('GDK_WINDOWING_IOS', ios_enabled)
+ gdkconfig_cdata.set('GDK_RENDERING_CAIRO', true)
+ gdkconfig_cdata.set('GDK_RENDERING_GL', true)
+ gdkconfig_cdata.set('GDK_RENDERING_VULKAN', have_vulkan)
+@@ -276,7 +277,7 @@
+ 
+ gdk_backends = []
+ gdk_backends_gen_headers = []  # non-public generated headers
+-foreach backend : ['android', 'broadway', 'wayland', 'win32', 'x11', 'macos']
++foreach backend : ['android', 'broadway', 'ios', 'wayland', 'win32', 'x11', 'macos']
+   if get_variable('@0@_enabled'.format(backend))
+     subdir(backend)
+     gdk_deps += get_variable('gdk_@0@_deps'.format(backend))
+--- a/gtk/gtkcolorpicker.c
++++ b/gtk/gtkcolorpicker.c
+@@ -22,7 +22,7 @@
+ #include "gtkcolorpickershellprivate.h"
+ #include "gtkcolorpickerkwinprivate.h"
+ 
+-#ifdef __APPLE__
++#ifdef GDK_WINDOWING_MACOS
+ #include "gtkcolorpickerquartzprivate.h"
+ #endif
+ 
+@@ -69,7 +69,7 @@
+     picker = gtk_color_picker_shell_new ();
+   if (!picker)
+     picker = gtk_color_picker_kwin_new ();
+-#elif defined (__APPLE__)
++#elif defined (GDK_WINDOWING_MACOS)
+   if (!picker)
+     picker = gtk_color_picker_quartz_new ();
+ #elif defined (G_OS_WIN32)
+--- a/gtk/gtkprivate.c
++++ b/gtk/gtkprivate.c
+@@ -33,7 +33,7 @@
+ #include "gtkresources.h"
+ 
+ 
+-#if !defined (G_OS_WIN32) && !(defined (GDK_WINDOWING_MACOS) && defined (QUARTZ_RELOCATION))
++#if !defined (G_OS_WIN32) && !defined (GDK_WINDOWING_IOS) && !(defined (GDK_WINDOWING_MACOS) && defined (QUARTZ_RELOCATION))
+ 
+ const char *
+ _gtk_get_datadir (void)
+--- a/gtk/meson.build
++++ b/gtk/meson.build
+@@ -985,6 +985,12 @@
+   gtk_sources += gtk_use_wayland_or_x11_c_sources
+ endif
+ 
++if ios_enabled
++  gtk_sources += files('gtkios.c')
++  gtk_cargs += ['-xobjective-c']
++  gtk_deps += [dependency('appleframeworks', modules: ['Foundation'])]
++endif
++
+ if pangoft_dep.found()
+   gtk_deps += pangoft_dep
+ endif
+@@ -1072,18 +1078,27 @@
+   gnu_symbol_visibility: symbol_visibility,
+ )
+ 
+-libgtk = shared_library('gtk-4',
+-  c_args: gtk_cargs + common_cflags,
+-  include_directories: [confinc, gdkinc, gskinc, gtkinc],
+-  dependencies: gtk_deps + [libgtk_css_dep, libgtk_svg_dep, libgdk_dep, libgsk_dep],
+-  link_whole: [libgtk_static, libgtk_css, libgtk_svg, libgdk, libgsk ],
+-  link_args: common_ldflags,
+-  soversion: gtk_soversion,
+-  version: gtk_library_version,
+-  darwin_versions: darwin_versions,
+-  gnu_symbol_visibility: symbol_visibility,
+-  install: true,
+-)
++# an app for iOS has one program, with one copy of each library in it
++if ios_enabled
++  libgtk = static_library('gtk-4',
++    dependencies: gtk_deps + [libgtk_css_dep, libgtk_svg_dep, libgdk_dep, libgsk_dep],
++    link_whole: [libgtk_static, libgtk_css, libgtk_svg, libgdk, libgsk ],
++    install: true,
++  )
++else
++  libgtk = shared_library('gtk-4',
++    c_args: gtk_cargs + common_cflags,
++    include_directories: [confinc, gdkinc, gskinc, gtkinc],
++    dependencies: gtk_deps + [libgtk_css_dep, libgtk_svg_dep, libgdk_dep, libgsk_dep],
++    link_whole: [libgtk_static, libgtk_css, libgtk_svg, libgdk, libgsk ],
++    link_args: common_ldflags,
++    soversion: gtk_soversion,
++    version: gtk_library_version,
++    darwin_versions: darwin_versions,
++    gnu_symbol_visibility: symbol_visibility,
++    install: true,
++  )
++endif
+ 
+ gtk_dep_sources = [gtkconfig, gtkversion, gtktypebuiltins_h]
+ 
+--- a/meson.build
++++ b/meson.build
+@@ -118,6 +118,7 @@
+ macos_enabled    = get_option('macos-backend')
+ win32_enabled    = get_option('win32-backend')
+ android_enabled  = get_option('android-backend')
++ios_enabled      = get_option('ios-backend')
+ vulkan_enabled   = get_option('vulkan')
+ 
+ os_unix   = false
+@@ -125,6 +126,7 @@
+ os_win32  = false
+ os_darwin = false
+ os_android = false
++os_ios = false
+ 
+ cc = meson.get_compiler('c')
+ 
+@@ -136,7 +138,7 @@
+ 
+   if not cc.compiles('''
+     #include <Availability.h>
+-    #if __MAC_OS_X_VERSION_MIN_REQUIRED < 101500L
++    #if defined(__MAC_OS_X_VERSION_MIN_REQUIRED) && __MAC_OS_X_VERSION_MIN_REQUIRED < 101500L
+     # error message "Minimal macOS SDK version not met"
+     #endif
+     ''',
+@@ -146,6 +148,7 @@
+   endif
+ 
+   os_darwin = true
++  os_ios = host_machine.subsystem().startswith('ios')
+ elif host_machine.system() == 'windows'
+   os_win32 = true
+ elif host_machine.system() == 'android'
+@@ -162,6 +165,12 @@
+   macos_enabled = false
+ endif
+ 
++if os_ios
++  macos_enabled = false
++else
++  ios_enabled = false
++endif
++
+ if os_win32
+   wayland_enabled = false
+   x11_enabled = false
+@@ -913,9 +922,14 @@
+ subdir('gsk')
+ subdir('gtk')
+ 
+-subdir('tools')
++# neither command line programs nor their manuals on iOS
++if not os_ios
++  subdir('tools')
++endif
+ subdir('po')
+-subdir('docs/reference')
++if not os_ios
++  subdir('docs/reference')
++endif
+ if get_option('build-demos')
+   subdir('demos')
+ endif
+@@ -956,7 +970,7 @@
+ gtk_packages = [ 'gio-2.0 @0@'.format(glib_req) ]
+ 
+ enabled_backends = []
+-foreach backend: [ 'android', 'broadway', 'macos', 'wayland', 'win32', 'x11', ]
++foreach backend: [ 'android', 'broadway', 'ios', 'macos', 'wayland', 'win32', 'x11', ]
+   if get_variable('@0@_enabled'.format(backend))
+     enabled_backends += backend
+   endif
+--- a/meson.options
++++ b/meson.options
+@@ -29,6 +29,11 @@
+        value: true,
+        description : 'Enable the macOS gdk backend (only when building on macOS)')
+ 
++option('ios-backend',
++       type: 'boolean',
++       value: true,
++       description : 'Enable the iOS gdk backend (only when building for iOS)')
++
+ option('android-backend',
+        type: 'boolean',
+        value: true,

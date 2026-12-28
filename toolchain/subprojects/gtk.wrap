@@ -1,0 +1,10 @@
+[wrap-file]
+directory = gtk-4.24.1
+source_url = https://download.gnome.org/sources/gtk/4.24/gtk-4.24.1.tar.xz
+source_filename = gtk-4.24.1.tar.xz
+source_hash = e98abe720e16129c8c0f50761dee0a2e9ae2478055e31018f6cf977fcf6513e9
+patch_directory = gtk-ios
+diff_files = gtk/ios-backend.patch
+
+[provide]
+dependency_names = gtk4

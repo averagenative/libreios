@@ -1,0 +1,9 @@
+# An ordinary GTK program; nothing in it is of iOS.
+app:
+  name: GTK demo
+  id: org.libreios.gtkdemo
+  version: 0.1.0
+kind: gtk
+build:
+  system: meson
+  target: gtk-demo

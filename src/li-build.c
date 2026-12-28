@@ -248,10 +248,12 @@ copy_source(
 	return li_run(paths->source, NULL, error, "/bin/bash", "-c", script, "copy", copy, NULL);
 }
 
-/* The compiler of a Make project: it links each program as a library. */
+/* The compiler of a project, @clang with an SDK: it links each program as a
+ * library. */
 static gboolean
 write_compiler(
 	const gchar	*path,
+	const gchar	*clang,
 	const Target	*target,
 	GError		**error
 )
@@ -261,12 +263,12 @@ write_compiler(
 		"# written by libreios build\n"
 		"link=1\n"
 		"for arg in \"$@\"; do\n"
-		"\tcase $arg in -c|-S|-E|-M|-MM|-fsyntax-only|-shared|-dynamiclib|--version|-v|-print-*) link=0 ;; esac\n"
+		"\tcase $arg in -c|-S|-E|-M|-MM|-fsyntax-only|-shared|-dynamiclib|-bundle|--version|-v|-print-*) link=0 ;; esac\n"
 		"done\n"
 		"extra=()\n"
 		"((link)) && extra=(-dynamiclib -install_name @rpath/Program.framework/Program)\n"
-		"exec /usr/bin/xcrun --sdk %s clang -target %s \"$@\" ${extra[@]+\"${extra[@]}\"}\n",
-		target->sdk, target->triple);
+		"exec /usr/bin/xcrun --sdk %s %s -target %s \"$@\" ${extra[@]+\"${extra[@]}\"}\n",
+		target->sdk, clang, target->triple);
 	gboolean ok = g_file_set_contents(path, text, -1, error) && g_chmod(path, 0755) == 0;
 
 	g_free(text);
@@ -331,7 +333,7 @@ build_make(
 	g_ptr_array_add(argv, g_strdup(config->target));
 	g_ptr_array_add(argv, NULL);
 
-	if (copy_source(paths, copy, error) && write_compiler(compiler, target, error) &&
+	if (copy_source(paths, copy, error) && write_compiler(compiler, "clang", target, error) &&
 	    write_pkg_config(tools, error) &&
 	    run_argv(copy, env, (gchar **)argv->pdata, NULL, error))
 		program = g_build_filename(copy, config->target, NULL);
@@ -361,14 +363,19 @@ build_meson(
 	gchar *cross_target = g_strdup_printf("%s/cross/%s.ini", paths->shell, target->target);
 	gchar *cross_ios = g_build_filename(paths->shell, "cross", "ios.ini", NULL);
 	gchar *cross_app = g_build_filename(paths->work, "app.ini", NULL);
+	gchar *cc = g_build_filename(paths->work, "libreios-cc", NULL);
+	gchar *cxx = g_build_filename(paths->work, "libreios-c++", NULL);
 	gchar *text = g_strdup_printf("[properties]\npkg_config_libdir = ['%s/lib/pkgconfig', '%s/share/pkgconfig']\n"
-		"[built-in options]\nc_link_args = ['-Wl,-install_name,@rpath/Program.framework/Program']\n", prefix, prefix);
+		"[binaries]\nc = '%s'\nobjc = '%s'\ncpp = '%s'\nobjcpp = '%s'\n"
+		"[built-in options]\nc_link_args = ['-Wl,-install_name,@rpath/Program.framework/Program']\n",
+		prefix, prefix, cc, cc, cxx, cxx);
 	gchar *path = g_strdup_printf("%s/tools/bin:%s/prefix/host/bin:%s", paths->home, paths->home, g_getenv("PATH"));
 	gchar **env = g_environ_setenv(g_get_environ(), "PATH", path, TRUE);
 	gchar *meson = g_build_filename(paths->home, "tools", "bin", "meson", NULL);
 	GPtrArray *argv = g_ptr_array_new();
 	gchar *program = NULL;
-	gboolean ok = g_file_set_contents(cross_app, text, -1, error);
+	gboolean ok = g_file_set_contents(cross_app, text, -1, error) &&
+		write_compiler(cc, "clang", target, error) && write_compiler(cxx, "clang++", target, error);
 	guint i;
 
 	if (ok && !g_file_test(ninja, G_FILE_TEST_EXISTS)) {
@@ -403,6 +410,8 @@ build_meson(
 	g_strfreev(env);
 	g_free(path);
 	g_free(text);
+	g_free(cxx);
+	g_free(cc);
 	g_free(cross_app);
 	g_free(cross_ios);
 	g_free(cross_target);
@@ -639,6 +648,30 @@ compile_shell(
 	return ok;
 }
 
+/* GTK reads its settings, and those of the program, from one compiled file.
+ * The program can have its own *.gschema.xml in assets/share/glib-2.0/schemas. */
+static gboolean
+add_schemas(
+	const LiPaths	*paths,
+	const Target	*target,
+	const gchar	*assets,
+	GError		**error
+)
+{
+	gchar *compiler = g_build_filename(paths->home, "prefix", "host", "bin", "glib-compile-schemas", NULL);
+	gchar *from = g_build_filename(paths->home, "prefix", target->target, "share", "glib-2.0", "schemas", ".", NULL);
+	gchar *to = g_build_filename(assets, "share", "glib-2.0", "schemas", NULL);
+	gboolean ok;
+
+	g_mkdir_with_parents(to, 0755);
+	ok = li_run(NULL, NULL, error, "/bin/cp", "-R", from, to, NULL) &&
+		li_run(NULL, NULL, error, compiler, "--strict", to, NULL);
+	g_free(to);
+	g_free(from);
+	g_free(compiler);
+	return ok;
+}
+
 /* Returns: (nullable): the path of the .app; free it with g_free() */
 gchar *
 li_build(
@@ -682,6 +715,8 @@ li_build(
 		g_mkdir_with_parents(assets, 0755);
 	for (i = 0; ok && i < config->assets->len; i++)
 		ok = li_run(NULL, NULL, error, "/bin/cp", "-RL", g_ptr_array_index(config->assets, i), assets, NULL);
+	if (ok && config->kind == LI_KIND_GTK)
+		ok = add_schemas(paths, target, assets, error);
 	if (ok && config->icon != NULL)
 		ok = add_icon(config, paths, target, app, error);
 	ok = ok && sign(config, paths, target, app, error);

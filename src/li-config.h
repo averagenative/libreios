@@ -19,6 +19,16 @@ typedef enum {
 } LiConfigError;
 
 /**
+ * LiKind:
+ * @LI_KIND_WEB: the app shows web pages
+ * @LI_KIND_GTK: the program draws its own windows with GTK
+ */
+typedef enum {
+	LI_KIND_WEB,
+	LI_KIND_GTK
+} LiKind;
+
+/**
  * LiMode:
  * @LI_MODE_LOCAL: the program runs in the app, on 127.0.0.1
  * @LI_MODE_SERVER: the app shows the person's own server
@@ -34,7 +44,9 @@ typedef struct {
 	gchar *id;
 	gchar *version;
 	gchar *icon;		/* nullable: a PNG */
+	LiKind kind;
 	LiMode mode;
+	gboolean has_web;	/* the file has a web section */
 	gchar *system;		/* local: "make" or "meson" */
 	gchar *target;		/* local: the program */
 	GPtrArray *options;	/* local: make arguments or meson options */

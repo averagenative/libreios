@@ -189,6 +189,13 @@ gdk_ios_display_get_setting (GdkDisplay *display,
       return TRUE;
     }
 
+  /* the system closes and switches apps */
+  if (g_strcmp0 (name, "gtk-decoration-layout") == 0)
+    {
+      g_value_set_static_string (value, "");
+      return TRUE;
+    }
+
   return FALSE;
 }
 

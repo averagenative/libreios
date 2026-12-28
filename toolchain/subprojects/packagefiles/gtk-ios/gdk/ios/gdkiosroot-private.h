@@ -28,5 +28,6 @@ gpointer _gdk_ios_root_get_root_view (void);
 double _gdk_ios_root_get_scale (void);
 void _gdk_ios_root_get_bounds (int *width, int *height);
 int _gdk_ios_root_get_refresh_milli_hz (void);
+void _gdk_ios_root_set_edge_colors (guint32 top, guint32 bottom);
 
 G_END_DECLS

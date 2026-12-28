@@ -710,6 +710,55 @@ on_withdraw(
 }
 
 static void
+on_media(
+	GObject		*stream,
+	GParamSpec	*pspec,
+	gpointer	 user_data
+)
+{
+	GtkMediaStream *media = GTK_MEDIA_STREAM(stream);
+
+	(void)pspec;
+	(void)user_data;
+	note("media-prepared", gtk_media_stream_is_prepared(media) ? "yes" : "no");
+	note("media-playing", gtk_media_stream_get_playing(media) ? "yes" : "no");
+	note("media-ended", gtk_media_stream_get_ended(media) ? "yes" : "no");
+	note("media-error", gtk_media_stream_get_error(media) != NULL ?
+		gtk_media_stream_get_error(media)->message : "none");
+	g_key_file_set_integer(state, "demo", "media-ms", (gint)(gtk_media_stream_get_timestamp(media) / 1000));
+	g_key_file_set_integer(state, "demo", "media-length", (gint)(gtk_media_stream_get_duration(media) / 1000));
+	save_state();
+}
+
+/* A film with sound from the program's resources; "broken" is no film */
+static void
+on_video(
+	GSimpleAction	*action,
+	GVariant	*parameter,
+	gpointer	 app
+)
+{
+	GtkWidget *video = gtk_video_new();
+	GtkMediaStream *stream;
+
+	(void)parameter;
+	if (g_str_equal(g_action_get_name(G_ACTION(action)), "broken")) {
+		GInputStream *text = g_memory_input_stream_new_from_data("this is no film", -1, NULL);
+
+		stream = gtk_media_file_new_for_input_stream(text);
+		g_object_unref(text);
+	} else {
+		stream = gtk_media_file_new_for_resource("/org/libreios/gtkdemo/clip.mp4");
+	}
+	g_signal_connect(stream, "notify", G_CALLBACK(on_media), NULL);
+	gtk_video_set_media_stream(GTK_VIDEO(video), stream);
+	gtk_window_set_child(gtk_application_get_active_window(app), video);
+	on_media(G_OBJECT(stream), NULL, NULL);
+	g_object_unref(stream);
+	note("page", "video");
+}
+
+static void
 on_shortcut(
 	GSimpleAction	*action,
 	GVariant	*parameter,
@@ -796,6 +845,8 @@ on_activate(
 	g_menu_append(menu, "Clipboard", "app.clipboard");
 	g_menu_append(menu, "Notify", "app.notify");
 	g_menu_append(menu, "Withdraw", "app.withdraw");
+	g_menu_append(menu, "Video", "app.video");
+	g_menu_append(menu, "Broken film", "app.broken");
 	gtk_menu_button_set_icon_name(GTK_MENU_BUTTON(menu_button), "open-menu-symbolic");
 	gtk_menu_button_set_menu_model(GTK_MENU_BUTTON(menu_button), G_MENU_MODEL(menu));
 	g_object_unref(menu);
@@ -881,6 +932,8 @@ main(
 		{ "notify", on_notify, NULL, NULL, NULL, { 0 } },
 		{ "touched", on_touched, "s", NULL, NULL, { 0 } },
 		{ "withdraw", on_withdraw, NULL, NULL, NULL, { 0 } },
+		{ "video", on_video, NULL, NULL, NULL, { 0 } },
+		{ "broken", on_video, NULL, NULL, NULL, { 0 } },
 		{ "shortcut", on_shortcut, NULL, NULL, NULL, { 0 } },
 		{ "form", on_form, NULL, NULL, NULL, { 0 } },
 		{ "quit", on_quit, NULL, NULL, NULL, { 0 } }

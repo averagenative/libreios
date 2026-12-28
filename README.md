@@ -133,8 +133,8 @@ What works, tested in the simulator:
 - dark mode, more contrast, text size, reduced motion, and right-to-left layout
   for languages that need it, as they are set on the phone
 - links, and `GtkFileLauncher`, which shows the file with a button to share it
-- selecting with two taps or by holding, and cut, copy and paste, also of
-  pictures and files, to and from other apps
+- selecting with two taps or by holding, and cut, copy and paste from the menu of
+  iOS, also of pictures and files, to and from other apps
 - `GNotification`, with its buttons; a touch also starts an app that has ended.
   iOS asks for the permission at the first one
 - TLS in GIO: add `dependency('libreios-tls', required: false)` to the program's
@@ -148,18 +148,21 @@ What works, tested in the simulator:
 - drawing with the GPU, through Vulkan on Metal (MoltenVK); GTK falls back to
   Cairo
 
-On an iPhone 16 Pro Max, the demo's taps, typing, scrolling and dialog work too,
-and its long list scrolls at a steady 60 frames a second.
+On an iPhone 12 Pro Max and a 16 Pro Max, the demo's taps, typing, scrolling and
+dialog work too, and its long list scrolls at a steady 60 frames a second. On the
+12, so do copy and paste of text, the pickers for files, folders and photos,
+links and notifications.
 
 What does not, or is not tested yet:
 
-- selecting, copying and pasting on a real iPhone, and iPad windows
+- copying pictures and files on a real iPhone, and iPad windows
 - Chinese typing, dictation
-- the pickers with iCloud Drive or on a real iPhone
-- notifications on a real iPhone, and push messages
+- the pickers with iCloud Drive
+- push messages
 - VoiceOver, video and sound
 
-iOS asks before the app gets what another app copied.
+iOS asks before the app gets what another app copied, except for a paste from the
+menu of a text.
 
 GTK and iOS share the main thread. A program that blocks it, or runs a private
 `GMainContext` on it, freezes the app.

@@ -31,7 +31,16 @@
 #include "gtkviewport.h"
 #include "gtkwindow.h"
 
+#include "gtkactionmuxerprivate.h"
+#include "gtkcssprovider.h"
+#include "gtkeditable.h"
+#include "gtkstyleprovider.h"
+#include "gtktext.h"
+#include "gtkwidgetprivate.h"
+#include "deprecated/gtkstylecontext.h"
+
 #include "gdk/ios/gdkiosroot-private.h"
+#include "gdk/ios/gdkiostextinput-private.h"
 
 #import <UIKit/UIKit.h>
 
@@ -323,4 +332,162 @@ gtk_ios_show_uri (const char *uri,
       g_task_return_new_error (task, G_IO_ERROR, G_IO_ERROR_NOT_SUPPORTED, "No app opens %s", url.absoluteString.UTF8String);
     g_object_unref (task);
   }];
+}
+
+/* The cursor and the selection in the blue of iOS, and a handle that is seen on
+ * light and dark. Below the priority of a program, which can change it. */
+void
+gtk_ios_add_style (GdkDisplay *display)
+{
+  static const char style[] =
+    "text, textview { caret-color: #0a84ff; }"
+    "text > selection, textview > text > selection { background-color: alpha(#0a84ff, 0.35); color: inherit; }"
+    "cursor-handle { all: unset; padding: 24px 20px; }"
+    "cursor-handle > contents { min-width: 20px; min-height: 20px; border-radius: 50%;"
+    "  background-color: #0a84ff; }"
+    "cursor-handle.top > contents { border-top-right-radius: 0; }"
+    "cursor-handle.bottom > contents { border-top-left-radius: 0; }";
+  GtkCssProvider *provider = gtk_css_provider_new ();
+
+  gtk_css_provider_load_from_string (provider, style);
+  gtk_style_context_add_provider_for_display (display, GTK_STYLE_PROVIDER (provider),
+                                              GTK_STYLE_PROVIDER_PRIORITY_SETTINGS);
+  g_object_unref (provider);
+}
+
+/* the selection or the cursor of a text widget, in the widget */
+static gboolean
+get_selection_area (GtkWidget       *widget,
+                    graphene_rect_t *area)
+{
+  graphene_rect_t start, end, visible;
+
+  if (GTK_IS_TEXT (widget))
+    {
+      int a, b;
+
+      gtk_editable_get_selection_bounds (GTK_EDITABLE (widget), &a, &b);
+      gtk_text_compute_cursor_extents (GTK_TEXT (widget), a, &start, NULL);
+      gtk_text_compute_cursor_extents (GTK_TEXT (widget), b, &end, NULL);
+    }
+  else
+    {
+      GtkTextView *view = GTK_TEXT_VIEW (widget);
+      GtkTextIter iters[2];
+      graphene_rect_t *rects[] = { &start, &end };
+
+      gtk_text_buffer_get_selection_bounds (gtk_text_view_get_buffer (view), &iters[0], &iters[1]);
+      for (int i = 0; i < 2; i++)
+        {
+          GdkRectangle caret;
+
+          gtk_text_view_get_cursor_locations (view, &iters[i], &caret, NULL);
+          gtk_text_view_buffer_to_window_coords (view, GTK_TEXT_WINDOW_WIDGET, caret.x, caret.y, &caret.x, &caret.y);
+          graphene_rect_init (rects[i], caret.x, caret.y, 1, caret.height);
+        }
+    }
+
+  graphene_rect_union (&start, &end, area);
+  /* a cursor has no width, and may be at the very edge */
+  graphene_rect_inset (area, -1, 0);
+  graphene_rect_init (&visible, 0, 0, gtk_widget_get_width (widget), gtk_widget_get_height (widget));
+  return graphene_rect_intersection (area, &visible, area);
+}
+
+static void
+add_menu_items (GtkWidget  *widget,
+                GMenuModel *model,
+                GArray     *items)
+{
+  GtkActionMuxer *muxer = _gtk_widget_get_action_muxer (widget, FALSE);
+
+  for (int i = 0; i < g_menu_model_get_n_items (model); i++)
+    {
+      GMenuModel *section = g_menu_model_get_item_link (model, i, G_MENU_LINK_SECTION);
+      char *action = NULL, *label = NULL, *icon = NULL;
+      gboolean enabled = FALSE;
+
+      if (section != NULL)
+        {
+          add_menu_items (widget, section, items);
+          g_object_unref (section);
+          continue;
+        }
+      /* those that GTK shows for a touch; the keyboard has the emoji and delete */
+      if (g_menu_model_get_item_attribute (model, i, "touch-icon", "s", &icon) &&
+          g_menu_model_get_item_attribute (model, i, G_MENU_ATTRIBUTE_ACTION, "s", &action) &&
+          g_menu_model_get_item_attribute (model, i, G_MENU_ATTRIBUTE_LABEL, "s", &label) &&
+          !g_str_equal (action, "misc.insert-emoji") && !g_str_equal (action, "selection.delete") &&
+          muxer != NULL && gtk_action_muxer_query_action (muxer, action, &enabled, NULL, NULL, NULL, NULL) && enabled)
+        {
+          char **parts = g_strsplit (label, "_", -1);
+          GdkIOSMenuItem item = { g_steal_pointer (&action), g_strjoinv ("", parts) };
+
+          g_array_append_val (items, item);
+          g_strfreev (parts);
+        }
+      g_free (action);
+      g_free (label);
+      g_free (icon);
+    }
+}
+
+static void
+activate_menu_item (gpointer    widget,
+                    const char *action)
+{
+  gtk_widget_activate_action (widget, action, NULL);
+}
+
+static void
+menu_owner_unmapped (GtkWidget *widget,
+                     gpointer   unused)
+{
+  _gdk_ios_text_menu_hide (widget);
+}
+
+/* The menu of iOS for the text of WIDGET, a GtkText or GtkTextView. */
+void
+gtk_ios_show_edit_menu (GtkWidget  *widget,
+                        GMenuModel *model)
+{
+  GtkNative *native = gtk_widget_get_native (widget);
+  GArray *items;
+  graphene_rect_t area;
+  graphene_point_t point;
+  double x, y;
+
+  if (native == NULL || !gtk_widget_get_mapped (widget) || !get_selection_area (widget, &area) ||
+      !gtk_widget_compute_point (widget, GTK_WIDGET (native), &area.origin, &point))
+    return;
+
+  items = g_array_new (FALSE, FALSE, sizeof (GdkIOSMenuItem));
+  add_menu_items (widget, model, items);
+  if (items->len > 0)
+    {
+      g_signal_handlers_disconnect_by_func (widget, menu_owner_unmapped, NULL);
+      g_signal_connect (widget, "unmap", G_CALLBACK (menu_owner_unmapped), NULL);
+      gtk_native_get_surface_transform (native, &x, &y);
+      _gdk_ios_text_menu_show (gtk_native_get_surface (native),
+                               &(GdkRectangle) { point.x + x, point.y + y, area.size.width, area.size.height },
+                               (GdkIOSMenuItem *) items->data, items->len, activate_menu_item, widget);
+    }
+  for (guint i = 0; i < items->len; i++)
+    {
+      g_free ((char *) g_array_index (items, GdkIOSMenuItem, i).action);
+      g_free ((char *) g_array_index (items, GdkIOSMenuItem, i).label);
+    }
+  g_array_unref (items);
+}
+
+void
+gtk_ios_hide_edit_menu (GtkWidget *widget)
+{
+  _gdk_ios_text_menu_hide (widget);
+}
+
+gboolean
+gtk_ios_edit_menu_is_open (GtkWidget *widget)
+{
+  return _gdk_ios_text_menu_is_open (widget);
 }

@@ -75,4 +75,25 @@ void _gdk_ios_text_input_changed (gpointer                data);
 void _gdk_ios_text_input_finish  (gpointer                data);
 gboolean _gdk_ios_text_input_is_active (void);
 
+/* One entry of the menu of a text: the name of an action and its label. */
+typedef struct
+{
+  const char *action;
+  const char *label;
+} GdkIOSMenuItem;
+
+typedef void (* GdkIOSMenuCallback) (gpointer    owner,
+                                     const char *action);
+
+/* the menu of iOS at AREA of the surface; OWNER is only compared */
+void     _gdk_ios_text_menu_show    (GdkSurface           *surface,
+                                     const GdkRectangle   *area,
+                                     const GdkIOSMenuItem *items,
+                                     int                   n_items,
+                                     GdkIOSMenuCallback    callback,
+                                     gpointer              owner);
+void     _gdk_ios_text_menu_hide    (gpointer              owner);
+/* also just after a touch closed it */
+gboolean _gdk_ios_text_menu_is_open (gpointer              owner);
+
 G_END_DECLS

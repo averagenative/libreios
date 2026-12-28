@@ -26,7 +26,7 @@ version. "Sim" is the simulator; "phone" is a real iPhone.
 - [x] 3.2 Write the display, monitor, toplevel and popup of the backend, drawing with Cairo (contexts from gtk!10910, with credit); check with a picture of a window with a label and a button
 - [x] 3.3 Frame timing with the display link, stopped while nothing changes; check that the idle app uses less than 1% of a core
 - [ ] 3.4 Full pixel scale, safe area, status bar, and rotation; check with pictures in both directions on a sim with a Dynamic Island
-- [ ] 3.5 Pack schemas, icons and translations; check with an app that uses GSettings and a symbolic icon
+- [x] 3.5 Pack schemas, icons and translations; check with an app that uses GSettings and a symbolic icon
 
 ## 4. Touch and a first keyboard
 

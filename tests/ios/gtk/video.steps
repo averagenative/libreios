@@ -1,0 +1,31 @@
+# examples/gtk-demo on an iPhone 16 Pro: a film with sound, played, stopped and
+# moved with GTK's controls, and a file that is no film
+app org.libreios.gtkdemo
+state-file Library/Application Support/data/share/state.ini
+launch
+expect state.window = shown
+tap 372 84
+wait 1
+tap 353 455
+expect state.media-prepared = yes
+expect state.media-length > 5900
+expect state.media-playing = no
+screenshot start
+tap 201 460
+expect state.media-playing = yes
+expect state.media-ms > 1000
+screenshot playing
+expect state.media-ended = yes
+expect state.media-playing = no
+tap 201 460
+expect state.media-playing = yes
+expect state.media-ms < 3000
+end
+launch
+expect state.window = shown
+tap 372 84
+wait 1
+tap 353 484
+expect state.media-error != none
+expect state.media-playing = no
+screenshot broken

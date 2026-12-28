@@ -152,7 +152,15 @@ characters (NSString *text,
   return n;
 }
 
-@interface GdkIOSTextInput : UIView <UITextInput>
+@interface GdkIOSTextInput : UIView <UITextInput, UIEditMenuInteractionDelegate>
+@property (nonatomic) UIEditMenuInteraction *menu;
+@property (nonatomic) NSDictionary<NSString *, NSString *> *menu_items; /* labels by action; nil for no menu */
+@property (nonatomic) NSArray<NSString *> *menu_order;
+@property (nonatomic) CGRect menu_area;
+@property (nonatomic) GdkIOSMenuCallback menu_callback;
+@property (nonatomic) gpointer menu_owner;
+@property (nonatomic) CFTimeInterval menu_closed;
+@property (nonatomic) int menu_serial;
 @property (nonatomic) GdkIOSTextTraits traits;
 @property (nonatomic) const GdkIOSTextClient *client;
 @property (nonatomic) gpointer client_data;
@@ -691,6 +699,99 @@ press_key (guint keycode,
   return UITextSmartInsertDeleteTypeNo;
 }
 
+/* The menu. iOS asks the first responder for cut, copy and paste, and lets
+ * a paste from there pass without a question. */
+
+static NSString *
+standard_action (SEL action)
+{
+  if (action == @selector (cut:))
+    return @"clipboard.cut";
+  if (action == @selector (copy:))
+    return @"clipboard.copy";
+  if (action == @selector (paste:))
+    return @"clipboard.paste";
+  if (action == @selector (selectAll:))
+    return @"selection.select-all";
+  return nil;
+}
+
+- (BOOL)canPerformAction:(SEL)action withSender:(id)sender
+{
+  NSString *name = standard_action (action);
+
+  /* without a menu, the keys of a keyboard go to GTK */
+  if (name != nil)
+    return self.menu_items[name] != nil;
+  return [super canPerformAction:action withSender:sender];
+}
+
+- (void)activate:(NSString *)name
+{
+  if (self.menu_callback != NULL && self.menu_owner != NULL)
+    self.menu_callback (self.menu_owner, name.UTF8String);
+}
+
+- (void)cut:(id)sender
+{
+  [self activate:@"clipboard.cut"];
+}
+
+- (void)copy:(id)sender
+{
+  [self activate:@"clipboard.copy"];
+}
+
+- (void)paste:(id)sender
+{
+  [self activate:@"clipboard.paste"];
+}
+
+- (void)selectAll:(id)sender
+{
+  [self activate:@"selection.select-all"];
+}
+
+- (UIMenu *)editMenuInteraction:(UIEditMenuInteraction *)interaction
+           menuForConfiguration:(UIEditMenuConfiguration *)configuration
+               suggestedActions:(NSArray<UIMenuElement *> *)suggested
+{
+  NSMutableArray<UIMenuElement *> *elements = [NSMutableArray new];
+  NSArray *standard = @[@"clipboard.cut", @"clipboard.copy", @"clipboard.paste", @"selection.select-all"];
+
+  if (self.isFirstResponder)
+    [elements addObjectsFromArray:suggested];
+  for (NSString *name in self.menu_order)
+    {
+      /* a text that cannot be edited has no keyboard, and iOS does not ask */
+      if (self.isFirstResponder && [standard containsObject:name])
+        continue;
+      [elements addObject:[UIAction actionWithTitle:self.menu_items[name] image:nil identifier:nil
+                                            handler:^(UIAction *action) { [self activate:name]; }]];
+    }
+  return [UIMenu menuWithChildren:elements];
+}
+
+- (CGRect)editMenuInteraction:(UIEditMenuInteraction *)interaction
+   targetRectForConfiguration:(UIEditMenuConfiguration *)configuration
+{
+  return self.menu_area;
+}
+
+- (void)editMenuInteraction:(UIEditMenuInteraction *)interaction
+willDismissMenuForConfiguration:(UIEditMenuConfiguration *)configuration
+                   animator:(id<UIEditMenuInteractionAnimating>)animator
+{
+  int serial = self.menu_serial;
+
+  self.menu_closed = CACurrentMediaTime ();
+  /* the action that was chosen may come after this */
+  [animator addCompletion:^{
+    if (self.menu_serial == serial)
+      self.menu_items = nil;
+  }];
+}
+
 /* The widget changed: by a tap, a key or the program itself.
  *
  * UIKit wants to know before the change, and finishes the last word then. But
@@ -745,6 +846,73 @@ _gdk_ios_text_input_finish (gpointer data)
     [text_input unmarkText];
 }
 
+static void
+ensure_text_input (void)
+{
+  if (text_input != nil)
+    return;
+
+  text_input = [[GdkIOSTextInput alloc] initWithFrame:CGRectZero];
+  text_input.menu = [[UIEditMenuInteraction alloc] initWithDelegate:text_input];
+  [text_input addInteraction:text_input.menu];
+  [(__bridge UIView *) _gdk_ios_root_get_root_view () addSubview:text_input];
+}
+
+void
+_gdk_ios_text_menu_show (GdkSurface           *surface,
+                         const GdkRectangle   *area,
+                         const GdkIOSMenuItem *items,
+                         int                   n_items,
+                         GdkIOSMenuCallback    callback,
+                         gpointer              owner)
+{
+  NSMutableDictionary *labels = [NSMutableDictionary new];
+  NSMutableArray *order = [NSMutableArray new];
+  int x, y;
+
+  ensure_text_input ();
+  for (int i = 0; i < n_items; i++)
+    {
+      NSString *name = @(items[i].action);
+
+      labels[name] = @(items[i].label);
+      [order addObject:name];
+    }
+  [text_input.menu dismissMenu];
+  text_input.menu_serial++;
+  text_input.menu_items = labels;
+  text_input.menu_order = order;
+  text_input.menu_callback = callback;
+  text_input.menu_owner = owner;
+  text_input.menu_closed = 0;
+  gdk_surface_get_origin (surface, &x, &y);
+  text_input.menu_area = CGRectMake (x + area->x, y + area->y, area->width, area->height);
+  [text_input.menu presentEditMenuWithConfiguration:
+    [UIEditMenuConfiguration configurationWithIdentifier:nil
+                                             sourcePoint:CGPointMake (CGRectGetMidX (text_input.menu_area),
+                                                                      CGRectGetMinY (text_input.menu_area))]];
+}
+
+void
+_gdk_ios_text_menu_hide (gpointer owner)
+{
+  if (text_input == nil || text_input.menu_owner != owner || text_input.menu_items == nil)
+    return;
+
+  if (text_input.menu_closed == 0)
+    [text_input.menu dismissMenu];
+}
+
+gboolean
+_gdk_ios_text_menu_is_open (gpointer owner)
+{
+  if (text_input == nil || text_input.menu_owner != owner)
+    return FALSE;
+
+  return text_input.menu_closed == 0 ? text_input.menu_items != nil :
+         CACurrentMediaTime () - text_input.menu_closed < 0.4;
+}
+
 void
 _gdk_ios_text_input_start (const GdkIOSTextTraits *traits,
                            const GdkIOSTextClient *client,
@@ -753,11 +921,7 @@ _gdk_ios_text_input_start (const GdkIOSTextTraits *traits,
   GdkIOSTextTraits old;
   gboolean changed;
 
-  if (text_input == nil)
-    {
-      text_input = [[GdkIOSTextInput alloc] initWithFrame:CGRectZero];
-      [(__bridge UIView *) _gdk_ios_root_get_root_view () addSubview:text_input];
-    }
+  ensure_text_input ();
 
   old = text_input.traits;
   changed = old.keyboard != traits->keyboard || old.capitals != traits->capitals ||

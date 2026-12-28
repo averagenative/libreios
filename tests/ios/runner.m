@@ -424,6 +424,11 @@ compare(
 		XCTAssert([element waitForExistenceWithTimeout:kPatience], @"it is not in the accessibility tree");
 		/* not [element tap], which refuses an element that iOS says is covered */
 		[[element coordinateWithNormalizedOffset:CGVectorMake(0.5, 0.5)] tap];
+	} else if ([verb isEqualToString:@"menu"]) {
+		XCUIElement *item = self.app.menuItems[rest].firstMatch;
+
+		XCTAssert([item waitForExistenceWithTimeout:kPatience], @"it is not in the menu");
+		[item tap];
 	} else if ([verb isEqualToString:@"wait"]) {
 		pause_for(rest.doubleValue);
 	} else if ([verb isEqualToString:@"expect"]) {

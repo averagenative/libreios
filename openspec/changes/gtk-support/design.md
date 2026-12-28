@@ -356,6 +356,8 @@ All in the simulator; the phone is still to do.
   16.7 ms, 6.2 ms of work. One frame of 380 ms, at the first start.
 - A real iPhone has no locale files, unlike the simulator, so `LANG` cannot be
   set there. Pango then took "UTF-8" for the language; it now asks iOS.
+- By hand: a notification, copying and pasting text, a link into another
+  browser, choosing a folder, a photo and a recent file. All worked.
 
 ## Results: translations
 
@@ -364,3 +366,15 @@ All in the simulator; the phone is still to do.
   for all 280706 texts and plurals of the libraries, in 126 languages.
 - All languages would be 25 MB, so the project file lists the ones to pack; four
   are 1.1 MB.
+
+## Results: the menu of a text
+
+- GTK's own bubble is replaced by the menu of iOS (`UIEditMenuInteraction`), with
+  the items that GTK has enabled. iOS sends cut, copy and paste to the view that
+  has the keyboard, so a paste from there asks no question.
+- It opens by holding, by two taps on a word, by a tap on the cursor and by a tap
+  on the selection, in `tests/ios/gtk/menu.steps`.
+- A plain cursor has no handle. It took the touches at the end of a text, so that
+  holding there often did nothing; other apps have none either.
+- The theme's handles were nearly invisible on dark. Cursor, selection and handles
+  are now blue in both; a program can change them in its CSS.

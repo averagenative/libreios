@@ -23,8 +23,7 @@ long-press 28 322 1
 wait 1
 expect state.lines = dog in lines
 screenshot menu
-# copy
-tap 72 382
+menu Copy
 wait 1
 expect state.lines = dog in lines
 
@@ -34,5 +33,5 @@ wait 1
 long-press 300 214 1
 wait 1
 screenshot paste
-tap 89 284
+menu Paste
 expect state.text = a and some moredog

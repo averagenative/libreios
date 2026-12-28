@@ -42,6 +42,7 @@ Coordinates are points from the upper left corner of the window.
 | `click X Y`, `right-click X Y`, `scroll X Y DX DY` | a mouse or trackpad, on an iPad only |
 | `screenshot NAME`, `tree NAME` | the screen, and the accessibility tree |
 | `see LABEL`, `touch LABEL` | waits for it in the accessibility tree, and touches it |
+| `menu LABEL` | chooses from the menu over a text |
 | `answer LABEL` | touches a button in a question of iOS, for a permission |
 | `expect VALUE = VALUE` | also `!=`, `<`, `>`; tries for 5 seconds |
 | `wait SECONDS` | only to check that something does *not* happen |

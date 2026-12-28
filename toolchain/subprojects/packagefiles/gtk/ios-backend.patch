@@ -824,6 +824,29 @@
    PangoLanguage *language;
    const PangoScript *scripts;
    int n_scripts;
+--- a/gtk/gtkmediafile.c
++++ b/gtk/gtkmediafile.c
+@@ -26,6 +26,9 @@
+ #include <glib/gi18n-lib.h>
+ #include "gtkmodulesprivate.h"
+ #include "gtknomediafileprivate.h"
++#ifdef GDK_WINDOWING_IOS
++#include "gtkiosmediafileprivate.h"
++#endif
+ #ifdef HAVE_GSTREAMER
+ #include "media/gtkgstmediafileprivate.h"
+ #endif
+@@ -191,6 +194,10 @@
+   GIOExtensionPoint *ep;
+ 
+   g_type_ensure (GTK_TYPE_NO_MEDIA_FILE);
++
++#ifdef GDK_WINDOWING_IOS
++  g_type_ensure (GTK_TYPE_IOS_MEDIA_FILE);
++#endif
+ 
+ #ifdef HAVE_MEDIA_GSTREAMER
+   g_type_ensure (GTK_TYPE_GST_MEDIA_FILE);
 --- a/gtk/gtknative.c
 +++ b/gtk/gtknative.c
 @@ -28,6 +28,7 @@
@@ -857,7 +880,7 @@
  _gtk_get_datadir (void)
 --- a/gtk/gtkprivate.h
 +++ b/gtk/gtkprivate.h
-@@ -163,5 +163,12 @@
+@@ -163,5 +163,16 @@
  
  #endif /* G_OS_WIN32 */
  
@@ -866,13 +889,115 @@
 +void gtk_ios_window_drawn (GtkWidget *widget, GskRenderNode *root);
 +GtkTextDirection gtk_ios_get_locale_direction (void);
 +void gtk_ios_show_uri (const char *uri, GTask *task);
++void gtk_ios_add_style (GdkDisplay *display);
++void gtk_ios_show_edit_menu (GtkWidget *widget, GMenuModel *model);
++void gtk_ios_hide_edit_menu (GtkWidget *widget);
++gboolean gtk_ios_edit_menu_is_open (GtkWidget *widget);
 +#endif
 +
  G_END_DECLS
  
+--- a/gtk/gtksettings.c
++++ b/gtk/gtksettings.c
+@@ -1254,7 +1254,12 @@
+                              NULL);
+   else
+ #endif
++#ifdef GDK_WINDOWING_IOS
++    /* a cursor as wide as in other apps */
++    settings = g_object_new (GTK_TYPE_SETTINGS, "gtk-cursor-aspect-ratio", 0.1, NULL);
++#else
+     settings = g_object_new (GTK_TYPE_SETTINGS, NULL);
++#endif
+ 
+   settings->display = display;
+ 
+@@ -1268,6 +1273,9 @@
+   settings_update_cursor_theme (settings);
+   settings_update_font_options (settings);
+   settings_update_font_values (settings);
++#ifdef GDK_WINDOWING_IOS
++  gtk_ios_add_style (display);
++#endif
+ 
+   return settings;
+ }
 --- a/gtk/gtktext.c
 +++ b/gtk/gtktext.c
-@@ -3083,6 +3083,17 @@
+@@ -224,6 +224,9 @@
+ typedef struct _GtkTextPrivate GtkTextPrivate;
+ struct _GtkTextPrivate
+ {
++#ifdef GDK_WINDOWING_IOS
++  gboolean touched_cursor; /* where it was before the touch */
++#endif
+   GtkEntryBuffer *buffer;
+   GtkIMContext   *im_context;
+ 
+@@ -634,6 +637,9 @@
+ static void         buffer_disconnect_signals          (GtkText       *self);
+ 
+ static void         gtk_text_selection_bubble_popup_set   (GtkText *self);
++#ifdef GDK_WINDOWING_IOS
++static void gtk_text_menu_after_touch (GtkText *self, int n_press);
++#endif
+ static void         gtk_text_selection_bubble_popup_unset (GtkText *self);
+ 
+ static void         begin_change                       (GtkText *self);
+@@ -2495,7 +2501,12 @@
+   int strong_x;
+   int cursor, bound;
+ 
+-  if (!priv->text_handles_enabled)
++  if (!priv->text_handles_enabled
++#ifdef GDK_WINDOWING_IOS
++      /* other apps have none at a cursor; it would take the touches there */
++      || priv->selection_bound == priv->current_pos
++#endif
++      )
+     {
+       if (priv->text_handles[TEXT_HANDLE_CURSOR])
+         gtk_widget_set_visible (GTK_WIDGET (priv->text_handles[TEXT_HANDLE_CURSOR]), FALSE);
+@@ -2896,6 +2907,13 @@
+   guint button;
+   int tmp_pos;
+ 
++#ifdef GDK_WINDOWING_IOS
++  priv->touched_cursor = gtk_widget_has_focus (widget) &&
++                         priv->selection_bound == priv->current_pos &&
++                         priv->current_pos == gtk_text_find_position (self, gesture_get_current_point_in_layout (GTK_GESTURE_SINGLE (gesture), self));
++  g_clear_handle_id (&priv->selection_bubble_timeout_id, g_source_remove);
++#endif
++
+   if (!gtk_widget_has_focus (widget))
+     {
+       if (!gtk_widget_get_focus_on_click (widget))
+@@ -2969,8 +2987,12 @@
+             {
+               if (gtk_event_treat_as_touch (event))
+                 {
++#ifdef GDK_WINDOWING_IOS
++                  if (gtk_ios_edit_menu_is_open (GTK_WIDGET (self)))
++#else
+                   if (priv->selection_bubble &&
+                       gtk_widget_get_visible (priv->selection_bubble))
++#endif
+                     gtk_text_selection_bubble_popup_unset (self);
+                   else
+                     gtk_text_selection_bubble_popup_set (self);
+@@ -3075,6 +3097,11 @@
+       priv->current_pos == priv->selection_bound &&
+       (gtk_text_get_input_hints (self) & GTK_INPUT_HINT_INHIBIT_OSK) == 0)
+     gtk_im_context_activate_osk (priv->im_context, event);
++
++#ifdef GDK_WINDOWING_IOS
++  if (!priv->in_drag && gtk_event_treat_as_touch (event))
++    gtk_text_menu_after_touch (self, n_press);
++#endif
+ }
+ 
+ static void
+@@ -3083,6 +3110,17 @@
                                       double               y,
                                       GtkText             *self)
  {
@@ -890,6 +1015,53 @@
    gtk_text_selection_bubble_popup_set (self);
    gtk_gesture_set_state (GTK_GESTURE (gesture), GTK_EVENT_SEQUENCE_CLAIMED);
  }
+@@ -6535,6 +6573,14 @@
+       return;
+     }
+ 
++#ifdef GDK_WINDOWING_IOS
++  priv->selection_bubble_timeout_id = 0;
++  model = gtk_text_get_menu_model (self);
++  gtk_ios_show_edit_menu (GTK_WIDGET (self), model);
++  g_object_unref (model);
++  return;
++#endif
++
+   g_clear_pointer (&priv->selection_bubble, gtk_widget_unparent);
+ 
+   priv->selection_bubble = gtk_popover_new ();
+@@ -6603,11 +6649,31 @@
+ {
+   GtkTextPrivate *priv = gtk_text_get_instance_private (self);
+ 
++#ifdef GDK_WINDOWING_IOS
++  gtk_ios_hide_edit_menu (GTK_WIDGET (self));
++#endif
+   if (priv->selection_bubble)
+     gtk_widget_set_visible (priv->selection_bubble, FALSE);
+ 
+   g_clear_handle_id (&priv->selection_bubble_timeout_id, g_source_remove);
+ }
++
++#ifdef GDK_WINDOWING_IOS
++static void
++gtk_text_menu_after_touch (GtkText *self,
++                           int n_press)
++{
++  GtkTextPrivate *priv = gtk_text_get_instance_private (self);
++
++  if (n_press == 1 ? !priv->touched_cursor || gtk_ios_edit_menu_is_open (GTK_WIDGET (self)) : priv->selection_bound == priv->current_pos)
++    return;
++
++  /* a second touch may follow the first */
++  g_clear_handle_id (&priv->selection_bubble_timeout_id, g_source_remove);
++  priv->selection_bubble_timeout_id =
++    g_timeout_add_once (n_press == 1 ? 250 : 50, gtk_text_selection_bubble_popup_show, self);
++}
++#endif
+ 
+ static void
+ gtk_text_selection_bubble_popup_set (GtkText *self)
 --- a/gtk/gtktextview.c
 +++ b/gtk/gtktextview.c
 @@ -26,6 +26,9 @@
@@ -902,7 +1074,27 @@
  
  #include <string.h>
  
-@@ -939,6 +942,13 @@
+@@ -223,6 +226,9 @@
+ 
+ struct _GtkTextViewPrivate
+ {
++#ifdef GDK_WINDOWING_IOS
++  gboolean touched_cursor; /* where it was before the touch */
++#endif
+   GtkTextLayout *layout;
+   GtkTextBuffer *buffer;
+ 
+@@ -676,6 +682,9 @@
+ 
+ static void gtk_text_view_selection_bubble_popup_unset (GtkTextView *text_view);
+ static void gtk_text_view_selection_bubble_popup_set   (GtkTextView *text_view);
++#ifdef GDK_WINDOWING_IOS
++static void gtk_text_view_menu_after_touch (GtkTextView *text_view, int n_press);
++#endif
+ 
+ static gboolean gtk_text_view_extend_selection (GtkTextView            *text_view,
+                                                 GtkTextExtendSelection  granularity,
+@@ -939,6 +948,13 @@
      }
  }
  
@@ -916,7 +1108,7 @@
  static void
  gtk_text_view_class_init (GtkTextViewClass *klass)
  {
-@@ -2062,6 +2072,13 @@
+@@ -2062,6 +2078,13 @@
                      widget);
    gtk_widget_add_controller (widget, GTK_EVENT_CONTROLLER (gesture));
  
@@ -930,14 +1122,27 @@
    priv->drag_gesture = gtk_gesture_drag_new ();
    g_signal_connect (priv->drag_gesture, "drag-update",
                      G_CALLBACK (gtk_text_view_drag_gesture_update),
-@@ -5717,6 +5734,39 @@
+@@ -5556,7 +5579,12 @@
+   GtkTextIter cursor, bound;
+   GtkTextBuffer *buffer;
  
+-  if (!priv->text_handles_enabled)
++  if (!priv->text_handles_enabled
++#ifdef GDK_WINDOWING_IOS
++      /* other apps have none at a cursor; it would take the touches there */
++      || !gtk_text_buffer_get_has_selection (get_buffer (text_view))
++#endif
++      )
+     {
+       if (priv->text_handles[TEXT_HANDLE_CURSOR])
+ 	gtk_widget_set_visible (GTK_WIDGET (priv->text_handles[TEXT_HANDLE_CURSOR]), FALSE);
+@@ -5718,7 +5746,40 @@
    return TRUE;
  }
-+
+ 
 +#ifdef GDK_WINDOWING_IOS
 +/* Selects the word under the finger and shows the menu, as GtkText does. */
-+static void
+ static void
 +gtk_text_view_long_press_pressed (GtkGestureLongPress *gesture,
 +                                  double               x,
 +                                  double               y,
@@ -958,7 +1163,7 @@
 +      if (!gtk_text_iter_ends_line (&iter))
 +        {
 +          extend_selection (text_view, SELECT_WORDS, &iter, &start, &end);
-+          gtk_text_buffer_select_range (buffer, &end, &start);
++          gtk_text_buffer_select_range (buffer, &start, &end);
 +        }
 +    }
 +
@@ -967,9 +1172,121 @@
 +  gtk_gesture_set_state (GTK_GESTURE (gesture), GTK_EVENT_SEQUENCE_CLAIMED);
 +}
 +#endif
++
++static void
+ gtk_text_view_click_gesture_pressed (GtkGestureClick *gesture,
+                                      int              n_press,
+                                      double           x,
+@@ -5735,6 +5796,19 @@
+   button = gtk_gesture_single_get_current_button (GTK_GESTURE_SINGLE (gesture));
+   event = gtk_gesture_get_last_event (GTK_GESTURE (gesture), sequence);
+ 
++#ifdef GDK_WINDOWING_IOS
++  {
++    GtkTextIter cursor;
++
++    get_iter_from_gesture (text_view, GTK_GESTURE (gesture), &iter, NULL, NULL);
++    gtk_text_buffer_get_iter_at_mark (get_buffer (text_view), &cursor, gtk_text_buffer_get_insert (get_buffer (text_view)));
++    priv->touched_cursor = gtk_widget_has_focus (GTK_WIDGET (text_view)) &&
++                           !gtk_text_buffer_get_has_selection (get_buffer (text_view)) &&
++                           gtk_text_iter_equal (&iter, &cursor);
++    g_clear_handle_id (&priv->selection_bubble_timeout_id, g_source_remove);
++  }
++#endif
++
+   gtk_widget_grab_focus (GTK_WIDGET (text_view));
+ 
+   gtk_text_view_reset_blink_time (text_view);
+@@ -5817,11 +5891,17 @@
+                   {
+                     gtk_gesture_set_state (GTK_GESTURE (gesture),
+                                            GTK_EVENT_SEQUENCE_CLAIMED);
++#ifdef GDK_WINDOWING_IOS
++                    if (!gtk_ios_edit_menu_is_open (GTK_WIDGET (text_view)))
++                      {
++                        gtk_text_view_selection_bubble_popup_set (text_view);
++#else
+                     if (!priv->selection_bubble ||
+                         !gtk_widget_get_visible (priv->selection_bubble))
+                       {
+                         gtk_text_view_selection_bubble_popup_set (text_view);
+                         priv->text_handles_enabled = FALSE;
++#endif
+                       }
+                     else
+                       {
+@@ -5892,6 +5972,11 @@
+       gtk_text_iter_can_insert (&start, priv->editable) &&
+       (gtk_text_view_get_input_hints (text_view) & GTK_INPUT_HINT_INHIBIT_OSK) == 0)
+     gtk_im_context_activate_osk (priv->im_context, event);
++
++#ifdef GDK_WINDOWING_IOS
++  if (gtk_event_treat_as_touch (event))
++    gtk_text_view_menu_after_touch (text_view, n_press);
++#endif
+ }
  
  static void
- gtk_text_view_click_gesture_pressed (GtkGestureClick *gesture,
+@@ -7821,7 +7906,12 @@
+ 
+   event = gtk_gesture_get_last_event (GTK_GESTURE (gesture), sequence);
+ 
++#ifdef GDK_WINDOWING_IOS
++  /* the second of two touches has selected a word, which stays */
++  if (clicked_in_selection &&
++#else
+   if ((gtk_event_treat_as_touch (event) || clicked_in_selection) &&
++#endif
+       !gtk_drag_check_threshold_double (GTK_WIDGET (text_view), 0, 0, offset_x, offset_y))
+     {
+       GtkTextIter iter;
+@@ -9548,6 +9638,14 @@
+ 
+   priv->selection_bubble_timeout_id = 0;
+ 
++#ifdef GDK_WINDOWING_IOS
++  priv->selection_bubble_timeout_id = 0;
++  model = gtk_text_view_get_menu_model (text_view);
++  gtk_ios_show_edit_menu (GTK_WIDGET (text_view), model);
++  g_object_unref (model);
++  return;
++#endif
++
+   g_clear_pointer (&priv->selection_bubble, gtk_widget_unparent);
+ 
+   priv->selection_bubble = gtk_popover_new ();
+@@ -9597,11 +9695,31 @@
+ 
+   priv = text_view->priv;
+ 
++#ifdef GDK_WINDOWING_IOS
++  gtk_ios_hide_edit_menu (GTK_WIDGET (text_view));
++#endif
+   if (priv->selection_bubble)
+     gtk_widget_set_visible (priv->selection_bubble, FALSE);
+ 
+   g_clear_handle_id (&priv->selection_bubble_timeout_id, g_source_remove);
+ }
++
++#ifdef GDK_WINDOWING_IOS
++static void
++gtk_text_view_menu_after_touch (GtkTextView *text_view,
++                                int n_press)
++{
++  GtkTextViewPrivate *priv = text_view->priv;
++
++  if (n_press == 1 ? !priv->touched_cursor || gtk_ios_edit_menu_is_open (GTK_WIDGET (text_view)) : !gtk_text_buffer_get_has_selection (get_buffer (text_view)))
++    return;
++
++  /* a second touch may follow the first */
++  g_clear_handle_id (&priv->selection_bubble_timeout_id, g_source_remove);
++  priv->selection_bubble_timeout_id =
++    g_timeout_add_once (n_press == 1 ? 250 : 50, gtk_text_view_selection_bubble_popup_show, text_view);
++}
++#endif
+ 
+ static void
+ gtk_text_view_selection_bubble_popup_set (GtkTextView *text_view)
 --- a/gtk/gtkwindow.c
 +++ b/gtk/gtkwindow.c
 @@ -4002,6 +4002,11 @@
@@ -1004,9 +1321,9 @@
  endif
  
 +if ios_enabled
-+  gtk_sources += files('gtkfilechoosernativeios.c', 'gtkimcontextios.c', 'gtkios.c')
++  gtk_sources += files('gtkfilechoosernativeios.c', 'gtkimcontextios.c', 'gtkios.c', 'gtkiosmediafile.c')
 +  gtk_cargs += ['-xobjective-c', '-fobjc-arc']
-+  gtk_deps += [dependency('appleframeworks', modules: ['Foundation', 'PhotosUI', 'UIKit', 'UniformTypeIdentifiers'])]
++  gtk_deps += [dependency('appleframeworks', modules: ['AVFoundation', 'CoreMedia', 'CoreVideo', 'Foundation', 'PhotosUI', 'QuartzCore', 'UIKit', 'UniformTypeIdentifiers'])]
 +endif
 +
  if pangoft_dep.found()

@@ -104,6 +104,8 @@ gdk_ios_cairo_context_end_frame (GdkDrawContext *draw_context,
                              orientation:UIImageOrientationUp];
   [CATransaction commit];
   CGImageRelease (image);
+
+  _gdk_ios_surface_frame_drawn (GDK_IOS_SURFACE (surface));
 }
 
 static cairo_t *

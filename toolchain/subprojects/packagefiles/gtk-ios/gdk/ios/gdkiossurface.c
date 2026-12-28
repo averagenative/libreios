@@ -23,6 +23,7 @@
 #include "config.h"
 #include "gdkconfig.h"
 
+#import <QuartzCore/CADisplayLink.h>
 #import <QuartzCore/QuartzCore.h>
 #import <UIKit/UIKit.h>
 #ifdef GDK_RENDERING_VULKAN
@@ -31,6 +32,7 @@
 
 #include "gdkdebugprivate.h"
 #include "gdkframeclockidleprivate.h"
+#include "gdkframeclockprivate.h"
 
 #include "gdkiosdisplay-private.h"
 #include "gdkiosevents-private.h"
@@ -58,6 +60,85 @@ G_DEFINE_TYPE (GdkIOSSurface, gdk_ios_surface, GDK_TYPE_SURFACE)
 /* Every surface is a transparent container view with one subview per
  * presentation path: a UIImageView for the Cairo context and, when a GPU
  * context attaches, a Metal-backed view hosting a CAMetalLayer. */
+/* The display link sets the pace: after a frame, a surface waits until the
+ * screen has shown one. It runs only while a surface waits, so that an app in
+ * which nothing changes does not wake up. */
+static GList *awaiting_surfaces;
+static CADisplayLink *display_link;
+
+static void
+frame_shown (GdkIOSSurface *self,
+             gint64         time,
+             gint64         interval)
+{
+  GdkSurface *surface = GDK_SURFACE (self);
+
+  self->awaiting_frame = FALSE;
+  if (GDK_SURFACE_DESTROYED (surface))
+    return;
+
+  if (interval > 0)
+    gdk_frame_clock_presented (gdk_surface_get_frame_clock (surface),
+                               self->pending_frame_counter, time, interval);
+  gdk_surface_thaw_updates (surface);
+}
+
+@interface GdkIOSDisplayLinkTarget : NSObject
+@end
+
+@implementation GdkIOSDisplayLinkTarget
+- (void)fired:(CADisplayLink *)link
+{
+  GList *surfaces = g_steal_pointer (&awaiting_surfaces);
+  gint64 time = (gint64) (link.timestamp * 1e9);
+  gint64 interval = (gint64) ((link.targetTimestamp - link.timestamp) * 1e9);
+
+  for (GList *l = surfaces; l != NULL; l = l->next)
+    frame_shown (l->data, time, interval);
+  g_list_free_full (surfaces, g_object_unref);
+
+  link.paused = awaiting_surfaces == NULL;
+}
+@end
+
+void
+_gdk_ios_surface_frame_drawn (GdkIOSSurface *self)
+{
+  GdkSurface *surface = GDK_SURFACE (self);
+
+  if (GDK_SURFACE_DESTROYED (surface))
+    return;
+
+  self->pending_frame_counter =
+      gdk_frame_clock_get_frame_counter (gdk_surface_get_frame_clock (surface));
+  if (self->awaiting_frame)
+    return;
+
+  if (display_link == nil)
+    {
+      display_link = [CADisplayLink displayLinkWithTarget:[GdkIOSDisplayLinkTarget new]
+                                                 selector:@selector (fired:)];
+      [display_link addToRunLoop:[NSRunLoop mainRunLoop] forMode:NSRunLoopCommonModes];
+    }
+
+  self->awaiting_frame = TRUE;
+  awaiting_surfaces = g_list_prepend (awaiting_surfaces, g_object_ref (self));
+  gdk_surface_freeze_updates (surface);
+  display_link.paused = NO;
+}
+
+/* A hidden surface shows no frame to wait for */
+static void
+stop_awaiting_frame (GdkIOSSurface *self)
+{
+  if (!self->awaiting_frame)
+    return;
+
+  awaiting_surfaces = g_list_remove (awaiting_surfaces, self);
+  frame_shown (self, 0, 0);
+  g_object_unref (self);
+}
+
 void
 _gdk_ios_surface_attach_layer (GdkIOSSurface *self)
 {
@@ -250,6 +331,7 @@ gdk_ios_surface_hide (GdkSurface *surface)
       self->popup_grab = FALSE;
     }
   _gdk_ios_display_forget_surface (display, surface);
+  stop_awaiting_frame (self);
 
   if (self->layer != NULL)
     {
@@ -333,6 +415,7 @@ gdk_ios_surface_destroy (GdkSurface *surface,
 
   _gdk_ios_display_forget_surface (display, surface);
   _gdk_ios_events_forget_surface (self);
+  stop_awaiting_frame (self);
   _gdk_ios_surface_detach_layer (self);
 
   /* Every surface in this backend has its own idle frame clock, but common

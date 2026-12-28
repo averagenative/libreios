@@ -62,6 +62,16 @@ gdk_ios_vulkan_context_surface_attach (GdkDrawContext  *context,
 }
 
 static void
+gdk_ios_vulkan_context_end_frame (GdkDrawContext *context,
+                                  gpointer        context_data,
+                                  cairo_region_t *painted)
+{
+  GDK_DRAW_CONTEXT_CLASS (gdk_ios_vulkan_context_parent_class)->end_frame (context, context_data, painted);
+
+  _gdk_ios_surface_frame_drawn (GDK_IOS_SURFACE (gdk_draw_context_get_surface (context)));
+}
+
+static void
 gdk_ios_vulkan_context_surface_resized (GdkDrawContext *context)
 {
   GdkSurface *surface = gdk_draw_context_get_surface (context);
@@ -84,6 +94,7 @@ gdk_ios_vulkan_context_class_init (GdkIOSVulkanContextClass *klass)
   vulkan_context_class->create_surface = gdk_ios_vulkan_context_create_surface;
 
   draw_context_class->surface_attach = gdk_ios_vulkan_context_surface_attach;
+  draw_context_class->end_frame = gdk_ios_vulkan_context_end_frame;
   draw_context_class->surface_resized = gdk_ios_vulkan_context_surface_resized;
 }
 

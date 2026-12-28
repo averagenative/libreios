@@ -10,6 +10,16 @@
 
 static GKeyFile *state;
 
+/* With GTK_DEMO_SCROLL=SECONDS the list scrolls by itself, and the program
+ * prints how long the frames took. */
+static struct {
+	gint64	 end;
+	gint64	 last;
+	gint64	 start;
+	GArray	*gaps;
+	GArray	*work;
+} timing;
+
 static void
 save_state(void)
 {
@@ -86,11 +96,112 @@ on_scrolled(
 	gpointer	 user_data
 )
 {
-	gchar *value = g_strdup_printf("%d", (gint)gtk_adjustment_get_value(adjustment));
+	gchar *value;
 
 	(void)user_data;
+	if (timing.gaps != NULL)
+		return;
+	value = g_strdup_printf("%d", (gint)gtk_adjustment_get_value(adjustment));
 	note("scroll", value);
 	g_free(value);
+}
+
+static gint
+compare_times(
+	gconstpointer	a,
+	gconstpointer	b
+)
+{
+	gint64 x = *(const gint64 *)a, y = *(const gint64 *)b;
+
+	return (x > y) - (x < y);
+}
+
+static void
+print_times(
+	const gchar	*name,
+	GArray		*times
+)
+{
+	guint i, in_time = 0;
+
+	if (times->len == 0)
+		return;
+	g_array_sort(times, compare_times);
+	/* half a millisecond for the jitter of the clock */
+	for (i = 0; i < times->len; i++)
+		in_time += g_array_index(times, gint64, i) <= 17200;
+	g_print("%s: %u frames, median %.1f ms, 95%% %.1f ms, 99%% %.1f ms, longest %.1f ms, in time %.1f%%\n",
+		name, times->len,
+		g_array_index(times, gint64, times->len / 2) / 1000.0,
+		g_array_index(times, gint64, times->len * 95 / 100) / 1000.0,
+		g_array_index(times, gint64, times->len * 99 / 100) / 1000.0,
+		g_array_index(times, gint64, times->len - 1) / 1000.0,
+		100.0 * in_time / times->len);
+}
+
+static void
+on_before_paint(
+	GdkFrameClock	*clock,
+	gpointer	 user_data
+)
+{
+	(void)clock;
+	(void)user_data;
+	timing.start = g_get_monotonic_time();
+}
+
+static void
+on_after_paint(
+	GdkFrameClock	*clock,
+	gpointer	 user_data
+)
+{
+	gint64 now = g_get_monotonic_time(), took = now - timing.start, gap = timing.start - timing.last;
+
+	(void)clock;
+	(void)user_data;
+	if (timing.last != 0 && now < timing.end) {
+		g_array_append_val(timing.work, took);
+		g_array_append_val(timing.gaps, gap);
+	}
+	timing.last = timing.start;
+}
+
+static gboolean
+scroll_step(
+	GtkWidget	*scrolled,
+	GdkFrameClock	*clock,
+	gpointer	 user_data
+)
+{
+	GtkAdjustment *adjustment = gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(scrolled));
+
+	(void)clock;
+	(void)user_data;
+	if (g_get_monotonic_time() >= timing.end) {
+		g_print("renderer: %s\n", G_OBJECT_TYPE_NAME(gtk_native_get_renderer(gtk_widget_get_native(scrolled))));
+		print_times("between frames", timing.gaps);
+		print_times("work per frame", timing.work);
+		g_print("scroll test: done\n");
+		return G_SOURCE_REMOVE;
+	}
+	gtk_adjustment_set_value(adjustment, gtk_adjustment_get_value(adjustment) + 12);
+	return G_SOURCE_CONTINUE;
+}
+
+static gboolean
+start_scroll(gpointer scrolled)
+{
+	GdkFrameClock *clock = gtk_widget_get_frame_clock(scrolled);
+
+	timing.gaps = g_array_new(FALSE, FALSE, sizeof(gint64));
+	timing.work = g_array_new(FALSE, FALSE, sizeof(gint64));
+	timing.end = g_get_monotonic_time() + g_ascii_strtoll(g_getenv("GTK_DEMO_SCROLL"), NULL, 10) * G_USEC_PER_SEC;
+	g_signal_connect(clock, "before-paint", G_CALLBACK(on_before_paint), NULL);
+	g_signal_connect(clock, "after-paint", G_CALLBACK(on_after_paint), NULL);
+	gtk_widget_add_tick_callback(scrolled, scroll_step, NULL, NULL);
+	return G_SOURCE_REMOVE;
 }
 
 static void
@@ -239,6 +350,8 @@ on_activate(
 	gtk_window_set_child(GTK_WINDOW(window), box);
 	gtk_window_present(GTK_WINDOW(window));
 	note("window", "shown");
+	if (g_getenv("GTK_DEMO_SCROLL") != NULL)
+		g_timeout_add_seconds(2, start_scroll, scrolled);
 }
 
 int

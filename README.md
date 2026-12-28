@@ -124,13 +124,16 @@ What works, tested in the simulator:
 - selecting with two taps or by holding, and cut, copy and paste
 - turning the phone, the safe area, going to the background and back
 - Arabic, Chinese and emoji, in the fonts of iOS
+- drawing with the GPU, through Vulkan on Metal (MoltenVK); GTK falls back to
+  Cairo
+
+On an iPhone 16 Pro Max, the demo's taps, typing, scrolling and dialog work too,
+and its long list scrolls at a steady 60 frames a second.
 
 What does not, or is not tested yet:
 
-- touch and typing on a real iPhone, and iPad windows
+- selecting, copying and pasting on a real iPhone, and iPad windows
 - Chinese typing, dictation, a hardware keyboard
-- drawing with the GPU on an iPhone; it works in the simulator, with Vulkan on
-  Metal (MoltenVK), and GTK falls back to Cairo
 - VoiceOver, file and photo pickers, video and sound, notifications, libadwaita
 
 iOS asks each time before the app gets text that another app copied.

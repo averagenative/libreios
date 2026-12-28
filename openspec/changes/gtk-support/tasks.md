@@ -24,7 +24,7 @@ version. "Sim" is the simulator; "phone" is a real iPhone.
 
 - [x] 3.1 Set up `tests/ios/` with an XCUITest that starts an app, taps and takes a picture; check it on `examples/hello`
 - [x] 3.2 Write the display, monitor, toplevel and popup of the backend, drawing with Cairo (contexts from gtk!10910, with credit); check with a picture of a window with a label and a button
-- [ ] 3.3 Frame timing with the display link, stopped while nothing changes; check that the idle app uses less than 1% of a core
+- [x] 3.3 Frame timing with the display link, stopped while nothing changes; check that the idle app uses less than 1% of a core
 - [ ] 3.4 Full pixel scale, safe area, status bar, and rotation; check with pictures in both directions on a sim with a Dynamic Island
 - [ ] 3.5 Pack schemas, icons and translations; check with an app that uses GSettings and a symbolic icon
 
@@ -65,8 +65,8 @@ version. "Sim" is the simulator; "phone" is a real iPhone.
 
 - [x] 8.1 Add MoltenVK and `glslc` to the toolchain; find out whether the sim can have MoltenVK and record it in design.md
 - [x] 8.2 Bring over the Vulkan context and the GSK fixes of gtk!10910, with credit; check that pictures of the demo match those of Cairo
-- [ ] 8.3 Fall back to Cairo with a line in the log; check by turning Vulkan off
-- [ ] 8.4 Measure the long list on the phone, before and after; check for 95% of the frames within 16.7 ms
+- [x] 8.3 Fall back to Cairo with a line in the log; check by turning Vulkan off
+- [x] 8.4 Measure the long list on the phone, before and after; check for 95% of the frames within 16.7 ms
 
 ## 9. VoiceOver
 

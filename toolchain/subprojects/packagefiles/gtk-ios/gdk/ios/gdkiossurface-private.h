@@ -38,6 +38,8 @@ struct _GdkIOSSurface
   gpointer metal_view; /* Metal-backed UIView created lazily, owned */
   double scale;
   gboolean popup_grab;
+  gboolean awaiting_frame;       /* updates are frozen until the display link fires */
+  gint64 pending_frame_counter;
 };
 
 struct _GdkIOSSurfaceClass
@@ -47,6 +49,7 @@ struct _GdkIOSSurfaceClass
 
 void _gdk_ios_surface_attach_layer (GdkIOSSurface *self);
 void _gdk_ios_surface_detach_layer (GdkIOSSurface *self);
+void _gdk_ios_surface_frame_drawn (GdkIOSSurface *self);
 void _gdk_ios_surface_apply_frame (GdkIOSSurface *self,
                                    int x,
                                    int y,

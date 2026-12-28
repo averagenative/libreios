@@ -250,3 +250,28 @@ scrolling on the phone.
   first frame turns a flick into a jump to the end of a list.
 - Emoji need CoreText's word for it that they are in color: HarfBuzz does not
   know Apple's format, and GSK draws them black.
+- Pictures against Cairo's, pixel by pixel: only the smoothing at the edges of
+  letters differs, and the system's own home bar.
+
+## Results: speed on a phone
+
+An iPhone 16 Pro Max scrolls the demo's list of 1000 rows by itself for 15
+seconds (`GTK_DEMO_SCROLL=15`). "In time" is within 17.2 ms of the last frame;
+half a millisecond is left for the jitter of the clock.
+
+| pace | renderer | in time | 95% of the gaps | work per frame, median |
+| --- | --- | --- | --- | --- |
+| GDK's timer | Cairo | 88%, 89% | 17.5 ms | 7 ms |
+| GDK's timer | Vulkan | 73%, 88% | 17.8, 17.6 ms | 5.4, 12.1 ms |
+| display link | Cairo | 99.9% | 16.7 ms | 6.4 ms |
+| display link | Vulkan | 100%, 99.9% | 16.8 ms | 4.3, 5.2 ms |
+
+- The timer was the problem, not the renderer. After each frame a surface now
+  waits for the display link, as on macOS. The link stops when none waits: the
+  idle demo used 0.01 s of CPU in 20 s in the simulator.
+- The work is the CPU's time between the start and the end of a frame, waiting
+  included. The GPU's own time and the battery were not measured.
+- The first run with Vulkan had one frame of 345 ms, while the shaders were
+  compiled. GTK keeps them in the app's cache directory after that.
+- 60 frames a second. A screen of 120 Hz needs a key in `Info.plist`, and more
+  work each second; that is a decision for later.

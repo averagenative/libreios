@@ -39,7 +39,8 @@ Coordinates are points from the upper left corner of the window.
 | `appearance dark`, `light` | |
 | `still X Y WIDTH HEIGHT SECONDS` | that part of the screen must not change, not even for a moment |
 | `screenshot NAME`, `tree NAME` | the screen, and the accessibility tree |
-| `see LABEL` | waits for it in the accessibility tree |
+| `see LABEL`, `touch LABEL` | waits for it in the accessibility tree, and touches it |
+| `answer LABEL` | touches a button in a question of iOS, for a permission |
 | `expect VALUE = VALUE` | also `!=`, `<`, `>`; tries for 5 seconds |
 | `wait SECONDS` | only to check that something does *not* happen |
 

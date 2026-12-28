@@ -323,6 +323,7 @@ compare(
 	XCTAssert(self.app != nil || [verb isEqualToString:@"app"], @"the first step must be: app ID");
 
 	if ([verb isEqualToString:@"app"]) {
+		self.running = NO;
 		self.app = [[XCUIApplication alloc] initWithBundleIdentifier:rest];
 		self.container = setting([@"UI_DATA_" stringByAppendingString:rest]);
 		XCTAssert(self.container.length > 0, @"the app is not installed");
@@ -388,6 +389,15 @@ compare(
 	} else if ([verb isEqualToString:@"see"]) {
 		XCTAssert([[self.app descendantsMatchingType:XCUIElementTypeAny][rest].firstMatch
 			waitForExistenceWithTimeout:kPatience], @"it is not in the accessibility tree");
+	} else if ([verb isEqualToString:@"touch"] || [verb isEqualToString:@"answer"]) {
+		/* a question of iOS itself is not in the app; a tap there makes XCTest allow it */
+		XCUIApplication *owner = [verb isEqualToString:@"touch"] ? self.app :
+			[[XCUIApplication alloc] initWithBundleIdentifier:@"com.apple.springboard"];
+		XCUIElement *element = [owner descendantsMatchingType:XCUIElementTypeAny][rest].firstMatch;
+
+		XCTAssert([element waitForExistenceWithTimeout:kPatience], @"it is not in the accessibility tree");
+		/* not [element tap], which refuses an element that iOS says is covered */
+		[[element coordinateWithNormalizedOffset:CGVectorMake(0.5, 0.5)] tap];
 	} else if ([verb isEqualToString:@"wait"]) {
 		pause_for(rest.doubleValue);
 	} else if ([verb isEqualToString:@"expect"]) {

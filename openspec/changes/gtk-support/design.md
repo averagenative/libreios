@@ -307,3 +307,18 @@ half a millisecond is left for the jitter of the clock.
   is mirrored for Arabic or Hebrew also when it has no translation, as on Linux.
 - An address goes to iOS. A program learns when no app opens it. A mail link was
   not tried: the simulator has no mail app.
+
+## Results: libadwaita and the clipboard
+
+- libadwaita needed one patch: it takes the dark mode and the contrast from GDK
+  instead of AppKit. A static program also has to name its resources, or the
+  linker leaves them out, and five functions that it copied from GTK get other
+  names.
+- `examples/adw-demo` shows a page in place of the list on an iPhone SE and an
+  iPhone 16 Pro, and beside it on an iPad.
+- An app packs GTK's schemas and the symbolic icons, 2.6 MB.
+- iOS shows no question at the start: the clipboard is only asked which kinds it
+  has. At a paste from another app iOS asks, once in each run. Refused, the
+  program gets an error.
+- Files on the clipboard are copied into the app's temporary directory. They
+  were tried with the Files app, both ways, not yet on a phone.

@@ -23,6 +23,7 @@
 #include "config.h"
 
 #import <UIKit/UIKit.h>
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
 #include <glib/gi18n.h>
 
@@ -68,6 +69,23 @@ gdk_ios_clipboard_get_pasteboard (GdkIOSClipboard *self)
   return (__bridge UIPasteboard *) self->pasteboard;
 }
 
+/* The items that another app gave as files: those have a name. This does not
+ * read what is in them, so iOS does not ask the person. */
+static NSArray<NSItemProvider *> *
+gdk_ios_clipboard_files (GdkIOSClipboard *self)
+{
+  NSMutableArray<NSItemProvider *> *files = [NSMutableArray array];
+
+  for (NSItemProvider *provider in gdk_ios_clipboard_get_pasteboard (self).itemProviders)
+    {
+      if (provider.suggestedName.length > 0 &&
+          [provider hasItemConformingToTypeIdentifier:@"public.data"])
+        [files addObject:provider];
+    }
+
+  return files;
+}
+
 static GdkContentFormats *
 gdk_ios_clipboard_load_formats (GdkIOSClipboard *self)
 {
@@ -75,14 +93,15 @@ gdk_ios_clipboard_load_formats (GdkIOSClipboard *self)
   GPtrArray *mimes = g_ptr_array_new ();
   GdkContentFormats *formats;
 
-  if ([pasteboard hasStrings])
+  /* An address alone is no text for iOS, but a person pastes it as one */
+  if ([pasteboard hasStrings] || [pasteboard hasURLs])
     {
       g_ptr_array_add (mimes, (gpointer) "text/plain;charset=utf-8");
       g_ptr_array_add (mimes, (gpointer) "text/plain");
     }
   if ([pasteboard containsPasteboardTypes:@[@"public.html"]])
     g_ptr_array_add (mimes, (gpointer) "text/html");
-  if ([pasteboard hasURLs])
+  if ([pasteboard hasURLs] || gdk_ios_clipboard_files (self).count > 0)
     g_ptr_array_add (mimes, (gpointer) "text/uri-list");
   if ([pasteboard hasImages])
     {
@@ -153,15 +172,107 @@ gdk_ios_clipboard_uri_list_data (GdkIOSClipboard *self)
       dataUsingEncoding:NSUTF8StringEncoding];
 }
 
+static void
+return_data (GTask  *task,
+             NSData *data)
+{
+  g_task_return_pointer (task,
+                         g_memory_input_stream_new_from_data (g_memdup2 (data.bytes, data.length),
+                                                              data.length, g_free),
+                         g_object_unref);
+}
+
+/* Copies the files into the app and gives their addresses. Takes the task. */
+static void
+gdk_ios_clipboard_read_files (GTask                     *task,
+                              NSArray<NSItemProvider *> *providers)
+{
+  NSMutableDictionary<NSNumber *, NSString *> *uris = [NSMutableDictionary dictionary];
+  dispatch_group_t group = dispatch_group_create ();
+
+  [providers enumerateObjectsUsingBlock:^(NSItemProvider *provider, NSUInteger i, BOOL *stop) {
+    NSString *type = nil;
+
+    for (NSString *candidate in provider.registeredTypeIdentifiers)
+      {
+        if ([[UTType typeWithIdentifier:candidate] conformsToType:UTTypeData])
+          {
+            type = candidate;
+            break;
+          }
+      }
+    if (type == nil)
+      return;
+
+    dispatch_group_enter (group);
+    [provider loadFileRepresentationForTypeIdentifier:type
+                                    completionHandler:^(NSURL *url, NSError *error) {
+      /* On another thread, and the file is gone after this block */
+      if (url != nil)
+        {
+          NSFileManager *files = NSFileManager.defaultManager;
+          NSURL *folder = [[NSURL fileURLWithPath:NSTemporaryDirectory () isDirectory:YES]
+              URLByAppendingPathComponent:NSUUID.UUID.UUIDString isDirectory:YES];
+          NSURL *copy = [folder URLByAppendingPathComponent:url.lastPathComponent];
+
+          if ([files createDirectoryAtURL:folder withIntermediateDirectories:YES attributes:nil error:&error] &&
+              [files copyItemAtURL:url toURL:copy error:&error])
+            {
+              @synchronized (uris)
+                {
+                  uris[@(i)] = copy.absoluteString;
+                }
+            }
+        }
+      if (error != nil)
+        g_warning ("cannot paste the file: %s", error.localizedDescription.UTF8String);
+      dispatch_group_leave (group);
+    }];
+  }];
+
+  dispatch_group_notify (group, dispatch_get_main_queue (), ^{
+    NSArray<NSNumber *> *order = [uris.allKeys sortedArrayUsingSelector:@selector (compare:)];
+    NSString *list = [[uris objectsForKeys:order notFoundMarker:@""] componentsJoinedByString:@"\r\n"];
+
+    if (order.count > 0)
+      return_data (task, [list dataUsingEncoding:NSUTF8StringEncoding]);
+    else
+      g_task_return_new_error (task, G_IO_ERROR, G_IO_ERROR_NOT_FOUND,
+                               _("Clipboard does not contain URIs."));
+    g_object_unref (task);
+  });
+}
+
 static NSData *
 gdk_ios_clipboard_image_data (GdkIOSClipboard *self,
                               const char      *mime_type)
 {
   UIPasteboard *pasteboard = gdk_ios_clipboard_get_pasteboard (self);
+  NSString *type = g_str_equal (mime_type, "image/jpeg") ? @"public.jpeg" : @"public.png";
   UIImage *image = pasteboard.image;
 
   if (image == nil)
     return nil;
+
+  if (image.imageOrientation == UIImageOrientationUp)
+    {
+      NSData *data = [pasteboard dataForPasteboardType:type];
+
+      if (data != nil)
+        return data;
+    }
+  else
+    {
+      /* GTK does not turn a photo as its metadata asks */
+      UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat preferredFormat];
+      UIImage *turned = image;
+
+      format.scale = image.scale;
+      image = [[[UIGraphicsImageRenderer alloc] initWithSize:image.size format:format]
+          imageWithActions:^(UIGraphicsImageRendererContext *context) {
+        [turned drawInRect:CGRectMake (0, 0, turned.size.width, turned.size.height)];
+      }];
+    }
 
   if (g_str_equal (mime_type, "image/jpeg"))
     return UIImageJPEGRepresentation (image, 0.9);
@@ -170,7 +281,8 @@ gdk_ios_clipboard_image_data (GdkIOSClipboard *self,
 }
 
 /* Turns up to four concurrent provider writes into a single pasteboard
- * item, mirroring UIPasteboard's multi-representation items model. */
+ * item, mirroring UIPasteboard's multi-representation items model. Files are
+ * an item each. */
 typedef struct
 {
   GdkIOSClipboard *self;
@@ -180,6 +292,36 @@ typedef struct
   GMemoryOutputStream *png;
   guint pending;
 } GdkIOSClipboardWrite;
+
+/* The files of a list of addresses, for other apps */
+static NSArray<NSItemProvider *> *
+get_file_items (GMemoryOutputStream *uris)
+{
+  NSMutableArray<NSItemProvider *> *items = [NSMutableArray array];
+  char *text = g_strndup (g_memory_output_stream_get_data (uris),
+                          g_memory_output_stream_get_data_size (uris));
+  char **lines = g_uri_list_extract_uris (text);
+
+  for (guint i = 0; lines[i] != NULL; i++)
+    {
+      char *path = g_filename_from_uri (lines[i], NULL, NULL);
+      NSItemProvider *item = nil;
+
+      if (path != NULL)
+        item = [[NSItemProvider alloc] initWithContentsOfURL:[NSURL fileURLWithPath:@(path)]];
+      if (item != nil)
+        {
+          item.suggestedName = @(path).lastPathComponent;
+          [items addObject:item];
+        }
+      g_free (path);
+    }
+
+  g_strfreev (lines);
+  g_free (text);
+
+  return items;
+}
 
 static void
 gdk_ios_clipboard_write_free (GdkIOSClipboardWrite *write)
@@ -197,6 +339,16 @@ gdk_ios_clipboard_apply_pasteboard (GdkIOSClipboardWrite *write)
 {
   UIPasteboard *pasteboard = gdk_ios_clipboard_get_pasteboard (write->self);
   NSMutableDictionary *item = [NSMutableDictionary dictionary];
+  NSArray<NSItemProvider *> *files = write->uris != NULL ? get_file_items (write->uris) : nil;
+
+  if (files.count > 0)
+    {
+      write->self->writing = TRUE;
+      [pasteboard setItemProviders:files localOnly:NO expirationDate:nil];
+      write->self->writing = FALSE;
+      write->self->last_change_count = pasteboard.changeCount;
+      return;
+    }
 
   if (write->text != NULL &&
       g_memory_output_stream_get_data_size (write->text) > 0)
@@ -413,11 +565,12 @@ gdk_ios_clipboard_read_async (GdkClipboard        *clipboard,
       g_str_equal (mime_type, "text/plain"))
     {
       UIPasteboard *pasteboard = gdk_ios_clipboard_get_pasteboard (self);
+      NSString *string = pasteboard.string ?: pasteboard.URL.absoluteString;
       GInputStream *stream = NULL;
 
-      if (pasteboard.string != nil)
+      if (string != nil)
         {
-          NSData *data = [pasteboard.string dataUsingEncoding:NSUTF8StringEncoding];
+          NSData *data = [string dataUsingEncoding:NSUTF8StringEncoding];
 
           if (data != nil)
             {
@@ -449,8 +602,17 @@ gdk_ios_clipboard_read_async (GdkClipboard        *clipboard,
     }
   else if (g_str_equal (mime_type, "text/uri-list"))
     {
-      NSData *data = gdk_ios_clipboard_uri_list_data (self);
+      NSArray<NSItemProvider *> *files = gdk_ios_clipboard_files (self);
+      NSData *data;
       GInputStream *stream = NULL;
+
+      if (files.count > 0)
+        {
+          gdk_ios_clipboard_read_files (task, files);
+          return;
+        }
+
+      data = gdk_ios_clipboard_uri_list_data (self);
 
       if (data != nil)
         {

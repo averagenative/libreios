@@ -94,6 +94,8 @@ web:
   `libreios_tls_init()` from `<libreios-tls.h>` first in `main()`.
 - When the program prints its address, with a login token for example, set
   `web.open: printed`. The shell opens that address and keeps it out of the log.
+- An app turns with the phone. To keep one direction, set `app.orientation` to
+  `portrait` or `landscape`.
 - Before a program uses Face ID, say what for in `app.face_id`, one sentence.
 - iOS stops an app in the background, and its program with it.
 
@@ -128,9 +130,12 @@ What works, tested in the simulator:
 - dark mode, more contrast, text size, reduced motion, and right-to-left layout
   for languages that need it, as they are set on the phone
 - links, and `GtkFileLauncher`, which shows the file with a button to share it
-- selecting with two taps or by holding, and cut, copy and paste
+- selecting with two taps or by holding, and cut, copy and paste, also of
+  pictures and files, to and from other apps
 - turning the phone, the safe area, going to the background and back
 - Arabic, Chinese and emoji, in the fonts of iOS
+- libadwaita 1.10, with the look of the phone (dark, more contrast), and its
+  layouts for narrow and wide screens: `examples/adw-demo`
 - drawing with the GPU, through Vulkan on Metal (MoltenVK); GTK falls back to
   Cairo
 
@@ -142,9 +147,9 @@ What does not, or is not tested yet:
 - selecting, copying and pasting on a real iPhone, and iPad windows
 - Chinese typing, dictation, a hardware keyboard
 - the pickers with iCloud Drive or on a real iPhone
-- VoiceOver, video and sound, notifications, libadwaita
+- VoiceOver, video and sound, notifications
 
-iOS asks each time before the app gets text that another app copied.
+iOS asks before the app gets what another app copied.
 
 GTK and iOS share the main thread. A program that blocks it, or runs a private
 `GMainContext` on it, freezes the app.

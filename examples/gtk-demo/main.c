@@ -519,6 +519,149 @@ on_form(
 }
 
 static void
+on_pasted_image(
+	GObject		*source,
+	GAsyncResult	*result,
+	gpointer	 picture
+)
+{
+	GError *error = NULL;
+	GdkTexture *texture = gdk_clipboard_read_texture_finish(GDK_CLIPBOARD(source), result, &error);
+	gchar *text;
+
+	if (texture == NULL) {
+		note("image", error->message);
+		g_error_free(error);
+		return;
+	}
+	text = g_strdup_printf("%dx%d", gdk_texture_get_width(texture), gdk_texture_get_height(texture));
+	gtk_picture_set_paintable(picture, GDK_PAINTABLE(texture));
+	note("image", text);
+	g_free(text);
+	g_object_unref(texture);
+}
+
+static void
+on_pasted_files(
+	GObject		*source,
+	GAsyncResult	*result,
+	gpointer	 user_data
+)
+{
+	GError *error = NULL;
+	const GValue *value = gdk_clipboard_read_value_finish(GDK_CLIPBOARD(source), result, &error);
+	GListStore *files = NULL;
+	GSList *list, *i;
+
+	(void)user_data;
+	if (value != NULL) {
+		files = g_list_store_new(G_TYPE_FILE);
+		list = gdk_file_list_get_files(g_value_get_boxed(value));
+		for (i = list; i != NULL; i = i->next)
+			g_list_store_append(files, i->data);
+		g_slist_free(list);
+	}
+	note_files(files != NULL ? G_LIST_MODEL(files) : NULL, error);
+}
+
+/* A red picture of 60 by 40, or two files, for the clipboard */
+static void
+on_clipboard_button(
+	GtkButton	*button,
+	gpointer	 picture
+)
+{
+	const gchar *name = gtk_button_get_label(button);
+	GdkClipboard *clipboard = gtk_widget_get_clipboard(GTK_WIDGET(button));
+	guint i;
+
+	if (g_str_equal(name, "Copy picture")) {
+		guchar *pixels = g_malloc(60 * 40 * 3);
+		GBytes *bytes;
+		GdkTexture *texture;
+
+		for (i = 0; i < 60 * 40 * 3; i++)
+			pixels[i] = i % 3 == 0 ? 220 : 30;
+		bytes = g_bytes_new_take(pixels, 60 * 40 * 3);
+		texture = gdk_memory_texture_new(60, 40, GDK_MEMORY_R8G8B8, bytes, 60 * 3);
+		gdk_clipboard_set_texture(clipboard, texture);
+		g_object_unref(texture);
+		g_bytes_unref(bytes);
+	} else if (g_str_equal(name, "Copy files")) {
+		static const gchar *const names[] = { "one.txt", "two words.txt" };
+		GFile *files[G_N_ELEMENTS(names)];
+		GdkFileList *list;
+
+		for (i = 0; i < G_N_ELEMENTS(names); i++) {
+			gchar *path = g_build_filename(g_get_user_data_dir(), names[i], NULL);
+
+			g_file_set_contents(path, names[i], -1, NULL);
+			files[i] = g_file_new_for_path(path);
+			g_free(path);
+		}
+		list = gdk_file_list_new_from_array(files, G_N_ELEMENTS(files));
+		gdk_clipboard_set(clipboard, GDK_TYPE_FILE_LIST, list);
+		g_boxed_free(GDK_TYPE_FILE_LIST, list);
+		for (i = 0; i < G_N_ELEMENTS(names); i++)
+			g_object_unref(files[i]);
+	} else if (g_str_equal(name, "Paste picture")) {
+		gdk_clipboard_read_texture_async(clipboard, NULL, on_pasted_image, picture);
+	} else {
+		gdk_clipboard_read_value_async(clipboard, GDK_TYPE_FILE_LIST, G_PRIORITY_DEFAULT, NULL,
+			on_pasted_files, NULL);
+	}
+	note("clipboard", name);
+}
+
+static void
+on_formats(
+	GdkClipboard	*clipboard,
+	GParamSpec	*pspec,
+	gpointer	 user_data
+)
+{
+	gchar *text = gdk_content_formats_to_string(gdk_clipboard_get_formats(clipboard));
+
+	(void)pspec;
+	(void)user_data;
+	note("formats", text);
+	g_free(text);
+}
+
+static void
+on_clipboard(
+	GSimpleAction	*action,
+	GVariant	*parameter,
+	gpointer	 user_data
+)
+{
+	static const gchar *const names[] = { "Copy picture", "Copy files", "Paste picture", "Paste files" };
+	GtkWindow *window = gtk_application_get_active_window(user_data);
+	GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 12);
+	GtkWidget *picture = gtk_picture_new();
+	GtkWidget *entry = gtk_entry_new();
+	GdkClipboard *clipboard = gtk_widget_get_clipboard(GTK_WIDGET(window));
+	guint i;
+
+	(void)action;
+	(void)parameter;
+	for (i = 0; i < G_N_ELEMENTS(names); i++) {
+		GtkWidget *button = gtk_button_new_with_label(names[i]);
+
+		g_signal_connect(button, "clicked", G_CALLBACK(on_clipboard_button), picture);
+		gtk_box_append(GTK_BOX(box), button);
+	}
+	g_signal_connect(entry, "changed", G_CALLBACK(on_changed), NULL);
+	gtk_box_append(GTK_BOX(box), entry);
+	gtk_widget_set_size_request(picture, -1, 200);
+	gtk_box_append(GTK_BOX(box), picture);
+	gtk_window_set_child(window, box);
+	g_signal_connect(clipboard, "notify::formats", G_CALLBACK(on_formats), NULL);
+	on_formats(clipboard, NULL, NULL);
+	note("page", "clipboard");
+}
+
+static void
 on_quit(
 	GSimpleAction	*action,
 	GVariant	*parameter,
@@ -573,6 +716,7 @@ on_activate(
 	g_menu_append(menu, "Photo", "app.photo");
 	g_menu_append(menu, "Folder", "app.folder");
 	g_menu_append(menu, "Links", "app.link");
+	g_menu_append(menu, "Clipboard", "app.clipboard");
 	gtk_menu_button_set_icon_name(GTK_MENU_BUTTON(menu_button), "open-menu-symbolic");
 	gtk_menu_button_set_menu_model(GTK_MENU_BUTTON(menu_button), G_MENU_MODEL(menu));
 	g_object_unref(menu);
@@ -641,6 +785,7 @@ main(
 		{ "photo", on_file_action, NULL, NULL, NULL, { 0 } },
 		{ "folder", on_file_action, NULL, NULL, NULL, { 0 } },
 		{ "link", on_link, NULL, NULL, NULL, { 0 } },
+		{ "clipboard", on_clipboard, NULL, NULL, NULL, { 0 } },
 		{ "form", on_form, NULL, NULL, NULL, { 0 } },
 		{ "quit", on_quit, NULL, NULL, NULL, { 0 } }
 	};

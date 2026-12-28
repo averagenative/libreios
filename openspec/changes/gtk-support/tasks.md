@@ -10,7 +10,7 @@ version. "Sim" is the simulator; "phone" is a real iPhone.
 - [ ] 1.3 Patch Pango to use CoreText on iOS; check that a PNG shows Latin, Arabic, Chinese and an emoji. If the patch is not small, write down why and use fontconfig with bundled fonts
 - [ ] 1.4 Build all of GTK for both sims and for `iphoneos-arm64`, with an empty iOS backend; check that a program that links `gtk4` builds for each
 - [ ] 1.5 Leave GTK out of web apps; check that `examples/hello` has no GTK symbol and its size has not changed by more than 1%
-- [ ] 1.6 Write `toolchain/LIBRARIES.md` with version, licence and origin of each library; check it against the wraps
+- [x] 1.6 Write `toolchain/LIBRARIES.md` with version, licence and origin of each library; check it against the wraps
 
 ## 2. Start and main loop: go or no-go
 
@@ -49,11 +49,11 @@ version. "Sim" is the simulator; "phone" is a real iPhone.
 - [ ] 6.1 Background: stop drawing, set `suspended`, give the program time to save; check on the phone, also with a locked screen
 - [ ] 6.2 End and failed start; check `g_application_quit()` and a `main()` that returns 1
 - [x] 6.3 Dark mode, reduced motion and language direction; check each change while the demo runs
-- [ ] 6.4 Lock the direction in `libreios.yaml`; check with a case in `make test` and in the sim
+- [x] 6.4 Lock the direction in `libreios.yaml`; check with a case in `make test` and in the sim
 
 ## 7. The iPhone's services, and libadwaita
 
-- [ ] 7.1 Build libadwaita, and give the demo an adaptive page; check on the smallest and the largest iPhone sim
+- [x] 7.1 Build libadwaita, and give the demo an adaptive page; check on the smallest and the largest iPhone sim
 - [ ] 7.2 Clipboard for text, images and files, read only on paste; check copy and paste with Notes, and that a start shows no paste message
 - [x] 7.3 File dialogs: open, several, save, folder, cancel; check with the Files app
 - [x] 7.4 Photo picker; check that no permission question appears

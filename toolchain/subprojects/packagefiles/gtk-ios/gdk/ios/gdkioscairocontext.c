@@ -28,7 +28,6 @@
 #include <cairo.h>
 
 #include "gdkioscairocontext-private.h"
-#include "gdkiosroot-private.h"
 #include "gdkiossurface-private.h"
 #include "gdkiosutils-private.h"
 
@@ -60,6 +59,10 @@ gdk_ios_cairo_context_begin_frame (GdkDrawContext  *draw_context,
   cairo_t *cr;
 
   gdk_draw_context_get_buffer_size (draw_context, &width, &height);
+
+#ifdef GDK_RENDERING_VULKAN
+  _gdk_ios_surface_drop_metal_layer (GDK_IOS_SURFACE (gdk_draw_context_get_surface (draw_context)));
+#endif
 
   /* GTK paints only what changed, so the buffer lives on between frames */
   if (self->buffer == NULL || self->buffer_width != width || self->buffer_height != height)
@@ -93,18 +96,6 @@ gdk_ios_cairo_context_end_frame (GdkDrawContext *draw_context,
 
   if (view == nil || (image = _gdk_ios_utils_create_cg_image (self->buffer)) == NULL)
     return;
-
-  if (GDK_IS_TOPLEVEL (surface) && surface->transient_for == NULL)
-    {
-      const guchar *data = cairo_image_surface_get_data (self->buffer);
-      gsize stride = cairo_image_surface_get_stride (self->buffer);
-      gsize middle = self->buffer_width / 2 * 4;
-      guint32 top, bottom;
-
-      memcpy (&top, data + middle, 4);
-      memcpy (&bottom, data + stride * (self->buffer_height - 1) + middle, 4);
-      _gdk_ios_root_set_edge_colors (top, bottom);
-    }
 
   [CATransaction begin];
   [CATransaction setDisableActions:YES];

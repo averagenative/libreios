@@ -63,8 +63,8 @@ version. "Sim" is the simulator; "phone" is a real iPhone.
 
 ## 8. GPU drawing
 
-- [ ] 8.1 Add MoltenVK and `glslc` to the toolchain; find out whether the sim can have MoltenVK and record it in design.md
-- [ ] 8.2 Bring over the Vulkan context and the GSK fixes of gtk!10910, with credit; check that pictures of the demo match those of Cairo
+- [x] 8.1 Add MoltenVK and `glslc` to the toolchain; find out whether the sim can have MoltenVK and record it in design.md
+- [x] 8.2 Bring over the Vulkan context and the GSK fixes of gtk!10910, with credit; check that pictures of the demo match those of Cairo
 - [ ] 8.3 Fall back to Cairo with a line in the log; check by turning Vulkan off
 - [ ] 8.4 Measure the long list on the phone, before and after; check for 95% of the frames within 16.7 ms
 

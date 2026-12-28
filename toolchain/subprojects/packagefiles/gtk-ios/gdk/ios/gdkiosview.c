@@ -118,7 +118,8 @@ is_typing (UIKey *key)
       CGPoint p = [touch locationInView:self];
 
       if (touch.type != UITouchTypeIndirectPointer)
-        _gdk_ios_events_deliver_touch (touch_type, (__bridge gpointer) touch, p.x, p.y);
+        _gdk_ios_events_deliver_touch (touch_type, (__bridge gpointer) touch,
+                                       touch.timestamp, p.x, p.y);
       else if (pointer_type == GDK_MOTION_NOTIFY)
         _gdk_ios_events_deliver_motion (p.x, p.y);
       else

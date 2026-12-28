@@ -55,6 +55,7 @@ void _gdk_ios_surface_apply_frame (GdkIOSSurface *self,
 
 #ifdef GDK_RENDERING_VULKAN
 gpointer _gdk_ios_surface_get_metal_layer (GdkIOSSurface *self);
+void _gdk_ios_surface_drop_metal_layer (GdkIOSSurface *self);
 void _gdk_ios_surface_update_metal_layer (GdkIOSSurface *self,
                                           int width,
                                           int height,

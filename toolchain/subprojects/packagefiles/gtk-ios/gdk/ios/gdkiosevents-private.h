@@ -34,6 +34,7 @@ void _gdk_ios_events_forget_surface (GdkIOSSurface *surface);
 
 void _gdk_ios_events_deliver_touch (GdkEventType type,
                                     gpointer finger,
+                                    double seconds,
                                     double x,
                                     double y);
 void _gdk_ios_events_deliver_motion (double x,

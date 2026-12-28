@@ -24,7 +24,10 @@
 #include "config.h"
 
 #include "gtkprivate.h"
+#include "gtknative.h"
 #include "gtkwindow.h"
+
+#include "gdk/ios/gdkiosroot-private.h"
 
 #import <Foundation/Foundation.h>
 
@@ -114,4 +117,40 @@ gtk_ios_window_is_main (GtkWindow *window)
     g_set_weak_pointer (&main_window, window);
 
   return window == main_window;
+}
+
+static guint32
+get_color (GskRenderNode *node,
+           int            x,
+           int            y)
+{
+  guint32 pixel = 0;
+  cairo_surface_t *surface = cairo_image_surface_create_for_data ((guchar *) &pixel, CAIRO_FORMAT_ARGB32, 1, 1, 4);
+  cairo_t *cr = cairo_create (surface);
+
+  cairo_translate (cr, -x, -y);
+  gsk_render_node_draw (node, cr);
+  cairo_destroy (cr);
+  cairo_surface_destroy (surface);
+
+  return pixel;
+}
+
+/* The app does not draw behind the clock and the home bar. The system shows
+ * the colors of the app's own edges there. What the GPU drew cannot be read
+ * back cheaply, so the two pixels are drawn once more. */
+void
+gtk_ios_window_drawn (GtkWidget     *widget,
+                      GskRenderNode *root)
+{
+  GdkSurface *surface;
+  int middle;
+
+  if (!GTK_IS_WINDOW (widget) || !gtk_ios_window_is_main (GTK_WINDOW (widget)))
+    return;
+
+  surface = gtk_native_get_surface (GTK_NATIVE (widget));
+  middle = gdk_surface_get_width (surface) / 2;
+  _gdk_ios_root_set_edge_colors (get_color (root, middle, 0),
+                                 get_color (root, middle, gdk_surface_get_height (surface) - 1));
 }

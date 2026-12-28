@@ -129,7 +129,8 @@ What does not, or is not tested yet:
 
 - touch and typing on a real iPhone, and iPad windows
 - Chinese typing, dictation, a hardware keyboard
-- drawing with the GPU: GTK draws with Cairo for now
+- drawing with the GPU on an iPhone; it works in the simulator, with Vulkan on
+  Metal (MoltenVK), and GTK falls back to Cairo
 - VoiceOver, file and photo pickers, video and sound, notifications, libadwaita
 
 iOS asks each time before the app gets text that another app copied.

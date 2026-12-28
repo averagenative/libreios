@@ -87,10 +87,13 @@ get_display (void)
 }
 
 /* FINGER is only compared: the address of the UITouch, which UIKit keeps
- * for as long as the finger is down. */
+ * for as long as the finger is down. SECONDS is when the finger was there, on
+ * the clock of g_get_monotonic_time(): after a slow frame several touches come
+ * at once, and with the time of now a slow finger would look very fast. */
 void
 _gdk_ios_events_deliver_touch (GdkEventType type,
                                gpointer finger,
+                               double seconds,
                                double x,
                                double y)
 {
@@ -127,7 +130,7 @@ _gdk_ios_events_deliver_touch (GdkEventType type,
                                   gdk_touch_event_new (type, finger,
                                                        GDK_SURFACE (target),
                                                        display->touchscreen,
-                                                       event_time_now (), state,
+                                                       (guint32) (gint64) (seconds * 1000), state,
                                                        x - GDK_SURFACE (target)->x,
                                                        y - GDK_SURFACE (target)->y,
                                                        NULL,

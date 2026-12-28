@@ -50,6 +50,630 @@
    if get_variable('@0@_enabled'.format(backend))
      subdir(backend)
      gdk_deps += get_variable('gdk_@0@_deps'.format(backend))
+--- a/gsk/gpu/gskgpuclearop.c
++++ b/gsk/gpu/gskgpuclearop.c
+@@ -45,9 +45,18 @@
+ {
+   GskGpuClearOp *self = (GskGpuClearOp *) op;
+   VkClearValue clear_value;
++  VkRect2D scissor = {
++    { self->rect.x, self->rect.y },
++    { self->rect.width, self->rect.height },
++  };
+ 
+   memcpy (clear_value.color.float32, self->color, sizeof (float) * 4);
+ 
++  /* vkCmdClearAttachments is clipped by the current scissor rectangle, just
++   * like glClear is clipped by GL_SCISSOR_BOX. Set the scissor to the clear
++   * rectangle for the duration of the clear and restore it afterwards. */
++  vkCmdSetScissor (state->vk_command_buffer, 0, 1, &scissor);
++
+   vkCmdClearAttachments (state->vk_command_buffer,
+                          1,
+                          &(VkClearAttachment) {
+@@ -64,6 +73,16 @@
+                            0,
+                            1
+                          });
++
++  if (state->vk_scissor_valid)
++    vkCmdSetScissor (state->vk_command_buffer, 0, 1, &state->vk_scissor);
++
++  /* MoltenVK implements vkCmdClearAttachments by restarting the Metal render
++   * encoder, which drops the descriptor sets bound so far. Invalidate the
++   * cached image and clip mask bindings so the next shader re-binds them. */
++  state->current_images[0] = NULL;
++  state->current_images[1] = NULL;
++  state->clip_mask = NULL;
+ 
+   return op->next;
+ }
+--- a/gsk/gpu/gskgpuopprivate.h
++++ b/gsk/gpu/gskgpuopprivate.h
+@@ -43,6 +43,10 @@
+   VkFormat vk_format;
+   VkCommandBuffer vk_command_buffer;
+   VkDescriptorSet vk_globals_descriptor_set;
++  VkBuffer vk_vertex_buffer;
++  VkDeviceSize vk_vertex_buffer_offset;
++  VkRect2D vk_scissor;
++  gboolean vk_scissor_valid;
+   GskGpuBlend blend;
+ 
+   GskVulkanSemaphores *semaphores;
+--- a/gsk/gpu/gskgpuopprivate.h.orig
++++ b/gsk/gpu/gskgpuopprivate.h.orig
+@@ -0,0 +1,105 @@
++#pragma once
++
++#include <gdk/gdk.h>
++
++#include "gskgputypesprivate.h"
++
++G_BEGIN_DECLS
++
++typedef enum
++{
++  GSK_GPU_STAGE_UPLOAD,
++  GSK_GPU_STAGE_PASS,
++  GSK_GPU_STAGE_COMMAND,
++  GSK_GPU_STAGE_SHADER,
++  /* magic ones */
++  GSK_GPU_STAGE_BEGIN_PASS,
++  GSK_GPU_STAGE_END_PASS
++} GskGpuStage;
++
++typedef struct _GskGLCommandState GskGLCommandState;
++typedef struct _GskVulkanCommandState GskVulkanCommandState;
++
++struct _GskGLCommandState
++{
++  gsize flip_y;
++  struct {
++    const GskGpuOpClass *op_class;
++    GskGpuShaderFlags flags;
++    GskGpuColorStates color_states;
++    guint32 variation;
++  } current_program;
++  GLuint fbos[2];
++  GskGpuBuffer *globals;
++  GskGpuImage *current_images[2];
++  GskGpuSampler current_samplers[2];
++  GskGpuImage *clip_mask;
++};
++
++#ifdef GDK_RENDERING_VULKAN
++struct _GskVulkanCommandState
++{
++  VkRenderPass vk_render_pass;
++  VkFormat vk_format;
++  VkCommandBuffer vk_command_buffer;
++  VkDescriptorSet vk_globals_descriptor_set;
++  GskGpuBlend blend;
++
++  GskVulkanSemaphores *semaphores;
++  GskGpuImage *current_images[2];
++  GskGpuSampler current_samplers[2];
++  GskGpuImage *clip_mask;
++};
++#endif
++
++struct _GskGpuOp
++{
++  const GskGpuOpClass *op_class;
++
++  gsize node_id; /* debug info maintained by frame, usually 0 */
++  GskGpuOp *next;
++};
++
++struct _GskGpuOpClass
++{
++  gsize                 size;
++  GskGpuStage           stage;
++
++  void                  (* finish)                                      (GskGpuOp               *op);
++
++  void                  (* print)                                       (GskGpuOp               *op,
++                                                                         GskGpuFrame            *frame,
++                                                                         GString                *string,
++                                                                         guint                   indent);
++
++#ifdef GDK_RENDERING_VULKAN
++  GskGpuOp *            (* vk_command)                                  (GskGpuOp               *op,
++                                                                         GskGpuFrame            *frame,
++                                                                         GskVulkanCommandState  *state);
++#endif
++  GskGpuOp *            (* gl_command)                                  (GskGpuOp               *op,
++                                                                         GskGpuFrame            *frame,
++                                                                         GskGLCommandState      *state);
++};
++
++/* ensures alignment of ops to multiples of 16 bytes - and that makes graphene happy */
++#define GSK_GPU_OP_SIZE(struct_name) ((sizeof(struct_name) + 15) & ~15)
++
++void                    gsk_gpu_op_finish                               (GskGpuOp               *op);
++
++void                    gsk_gpu_op_print                                (GskGpuOp               *op,
++                                                                         GskGpuFrame            *frame,
++                                                                         GString                *string,
++                                                                         guint                   indent);
++
++#ifdef GDK_RENDERING_VULKAN
++GskGpuOp *              gsk_gpu_op_vk_command                           (GskGpuOp               *op,
++                                                                         GskGpuFrame            *frame,
++                                                                         GskVulkanCommandState  *state);
++#endif
++GskGpuOp *              gsk_gpu_op_gl_command                           (GskGpuOp               *op,
++                                                                         GskGpuFrame            *frame,
++                                                                         GskGLCommandState      *state);
++
++G_END_DECLS
++
+--- a/gsk/gpu/gskgpuscissorop.c
++++ b/gsk/gpu/gskgpuscissorop.c
+@@ -41,13 +41,13 @@
+ {
+   GskGpuScissorOp *self = (GskGpuScissorOp *) op;
+ 
+-  vkCmdSetScissor (state->vk_command_buffer,
+-                   0,
+-                   1,
+-                   &(VkRect2D) {
+-                     { self->rect.x, self->rect.y },
+-                     { self->rect.width, self->rect.height },
+-                   });
++  state->vk_scissor = (VkRect2D) {
++    { self->rect.x, self->rect.y },
++    { self->rect.width, self->rect.height },
++  };
++  state->vk_scissor_valid = TRUE;
++
++  vkCmdSetScissor (state->vk_command_buffer, 0, 1, &state->vk_scissor);
+ 
+   return op->next;
+ }
+--- a/gsk/gpu/gskgpushaderop.c
++++ b/gsk/gpu/gskgpushaderop.c
+@@ -158,9 +158,26 @@
+ 
+   for (i = 0; i < n_ops; i += max_ops_per_draw)
+     {
++      VkDeviceSize offset = self->vertex_offset + i * shader_op_class->vertex_size;
++
++      /* Instance data is stored in the vertex buffer as per-instance vertex
++       * attributes, so select the batch with the buffer binding offset
++       * instead of relying on a non-zero firstInstance. Some drivers and
++       * translation layers do not implement baseInstance for instanced
++       * vertex attributes. */
++      if (state->vk_vertex_buffer_offset != offset)
++        {
++          vkCmdBindVertexBuffers (state->vk_command_buffer,
++                                  0,
++                                  1,
++                                  &state->vk_vertex_buffer,
++                                  &offset);
++          state->vk_vertex_buffer_offset = offset;
++        }
++
+       vkCmdDraw (state->vk_command_buffer,
+                  shader_op_class->n_instances, MIN (max_ops_per_draw, n_ops - i),
+-                 0, self->vertex_offset / shader_op_class->vertex_size + i);
++                 0, 0);
+     }
+  
+   return next;
+--- a/gsk/gpu/gskgpushaderop.c.orig
++++ b/gsk/gpu/gskgpushaderop.c.orig
+@@ -0,0 +1,338 @@
++#include "config.h"
++
++#include "gskgpushaderopprivate.h"
++
++#include "gskgpuframeprivate.h"
++#include "gskgpuprintprivate.h"
++#include "gskgpushaderflagsprivate.h"
++#include "gskgpuutilsprivate.h"
++#include "gskgldeviceprivate.h"
++#include "gskglframeprivate.h"
++#include "gskglimageprivate.h"
++#ifdef GDK_RENDERING_VULKAN
++#include "gskvulkandeviceprivate.h"
++#include "gskvulkanimageprivate.h"
++#include "gskvulkanpipelineprivate.h"
++#endif
++
++#include "gdkglcontextprivate.h"
++
++/* maximum number of ops to merge into one call
++ * If this number is too high, the command may take too long
++ * causing the driver to kill us.
++ */
++#define MAX_MERGE_OPS (10 * 1000)
++
++void
++gsk_gpu_shader_op_finish (GskGpuOp *op)
++{
++  GskGpuShaderOp *self = (GskGpuShaderOp *) op;
++
++  g_clear_object (&self->images[0]);
++  g_clear_object (&self->images[1]);
++  g_clear_object (&self->clip_mask);
++}
++
++void
++gsk_gpu_shader_op_print (GskGpuOp    *op,
++                         GskGpuFrame *frame,
++                         GString     *string,
++                         guint        indent)
++{
++  GskGpuShaderOp *self = (GskGpuShaderOp *) op;
++  const GskGpuShaderOpClass *shader_class = (const GskGpuShaderOpClass *) op->op_class;
++  const char *shader_name;
++  guchar *instance;
++  gsize i;
++
++  if (g_str_has_prefix (shader_class->shader_name, "gskgpu"))
++    shader_name = shader_class->shader_name + 6;
++  else
++    shader_name = shader_class->shader_name;
++
++  instance = gsk_gpu_frame_get_vertex_data (frame, self->vertex_offset);
++
++  for (i = 0; i < self->n_ops; i++)
++    {
++      gsk_gpu_print_op (string, indent, shader_name);
++      gsk_gpu_print_shader_flags (string, self->flags, i == 0);
++      gsk_gpu_print_color_states (string, self->color_states);
++      shader_class->print_instance (self,
++                                    instance + i * shader_class->vertex_size,
++                                    string);
++      gsk_gpu_print_newline (string);
++    }
++}
++
++#ifdef GDK_RENDERING_VULKAN
++GskGpuOp *
++gsk_gpu_shader_op_vk_command (GskGpuOp              *op,
++                              GskGpuFrame           *frame,
++                              GskVulkanCommandState *state)
++{
++  GskGpuShaderOp *self = (GskGpuShaderOp *) op;
++  GskGpuShaderOpClass *shader_op_class = (GskGpuShaderOpClass *) op->op_class;
++  GskGpuOp *next;
++  VkPipelineLayout vk_pipeline_layout;
++  GskVulkanPipeline *pipeline;
++  gsize i, n_ops, max_ops_per_draw;
++
++  if (gsk_gpu_frame_should_optimize (frame, GSK_GPU_OPTIMIZE_MERGE))
++    max_ops_per_draw = MAX_MERGE_OPS;
++  else
++    max_ops_per_draw = 1;
++
++  n_ops = self->n_ops;
++  for (next = op->next; next; next = next->next)
++    {
++      GskGpuShaderOp *next_shader = (GskGpuShaderOp *) next;
++  
++      if (next->op_class != op->op_class ||
++          next->node_id != op->node_id ||
++          next_shader->flags != self->flags ||
++          next_shader->color_states != self->color_states ||
++          next_shader->variation != self->variation ||
++          next_shader->vertex_offset != self->vertex_offset + n_ops * shader_op_class->vertex_size ||
++          (next_shader->clip_mask && next_shader->clip_mask != self->clip_mask) ||
++          (shader_op_class->n_textures > 0 && (next_shader->images[0] != self->images[0] || next_shader->samplers[0] != self->samplers[0])) ||
++          (shader_op_class->n_textures > 1 && (next_shader->images[1] != self->images[1] || next_shader->samplers[1] != self->samplers[1])))
++        break;
++
++      n_ops += next_shader->n_ops;
++    }
++
++  vk_pipeline_layout = gsk_vulkan_device_get_vk_pipeline_layout (GSK_VULKAN_DEVICE (gsk_gpu_frame_get_device (frame)),
++                                                                 shader_op_class->n_textures > 0 ? gsk_vulkan_image_get_ycbcr (GSK_VULKAN_IMAGE (self->images[0])) : NULL,
++                                                                 shader_op_class->n_textures > 1 ? gsk_vulkan_image_get_ycbcr (GSK_VULKAN_IMAGE (self->images[1])) : NULL);
++
++  for (i = 0; i < shader_op_class->n_textures; i++)
++    {
++      if (state->current_images[i] != self->images[i] ||
++          state->current_samplers[i] != self->samplers[i])
++        {
++          vkCmdBindDescriptorSets (state->vk_command_buffer,
++                                   VK_PIPELINE_BIND_POINT_GRAPHICS,
++                                   vk_pipeline_layout,
++                                   i,
++                                   1,
++                                   (VkDescriptorSet[1]) {
++                                       gsk_vulkan_image_get_vk_descriptor_set (GSK_VULKAN_IMAGE (self->images[i]),
++                                                                               self->samplers[i],
++                                                                               FALSE),
++                                   },
++                                   0,
++                                   NULL);
++          state->current_images[i] = self->images[i];
++          state->current_samplers[i] = self->samplers[i];
++        }
++    }
++  if (self->clip_mask && state->clip_mask != self->clip_mask)
++    {
++      vkCmdBindDescriptorSets (state->vk_command_buffer,
++                               VK_PIPELINE_BIND_POINT_GRAPHICS,
++                               vk_pipeline_layout,
++                               2,
++                               1,
++                               (VkDescriptorSet[1]) {
++                                   gsk_vulkan_image_get_vk_descriptor_set (GSK_VULKAN_IMAGE (self->clip_mask),
++                                                                           GSK_GPU_SAMPLER_DEFAULT,
++                                                                           TRUE),
++                               },
++                               0,
++                               NULL);
++      state->clip_mask = self->clip_mask;
++    }
++                               
++  pipeline = gsk_vulkan_pipeline_get (GSK_VULKAN_DEVICE (gsk_gpu_frame_get_device (frame)),
++                                      vk_pipeline_layout,
++                                      shader_op_class,
++                                      self->flags,
++                                      self->color_states,
++                                      self->variation,
++                                      state->blend,
++                                      state->vk_format,
++                                      state->vk_render_pass);
++  vkCmdBindPipeline (state->vk_command_buffer,
++                     VK_PIPELINE_BIND_POINT_GRAPHICS,
++                     gsk_vulkan_pipeline_get_vk_pipeline (pipeline));
++
++  for (i = 0; i < n_ops; i += max_ops_per_draw)
++    {
++      vkCmdDraw (state->vk_command_buffer,
++                 shader_op_class->n_instances, MIN (max_ops_per_draw, n_ops - i),
++                 0, self->vertex_offset / shader_op_class->vertex_size + i);
++    }
++ 
++  return next;
++}
++
++#endif
++
++GskGpuOp *
++gsk_gpu_shader_op_gl_command (GskGpuOp          *op,
++                              GskGpuFrame       *frame,
++                              GskGLCommandState *state)
++{
++  GskGpuShaderOp *self = (GskGpuShaderOp *) op;
++  GskGpuShaderOpClass *shader_op_class = (GskGpuShaderOpClass *) op->op_class;
++  GskGpuOp *next;
++  gsize i, j, n_ops, max_ops_per_draw;
++
++  if (state->current_program.op_class != op->op_class ||
++      state->current_program.color_states != self->color_states ||
++      state->current_program.variation != self->variation ||
++      state->current_program.flags != self->flags)
++    {
++      state->current_program.op_class = op->op_class;
++      state->current_program.flags = self->flags;
++      state->current_program.color_states = self->color_states;
++      state->current_program.variation = self->variation;
++      gsk_gl_frame_use_program (GSK_GL_FRAME (frame),
++                                shader_op_class,
++                                self->flags,
++                                self->color_states,
++                                self->variation);
++    }
++
++  for (i = 0; i < shader_op_class->n_textures; i++)
++    {
++      if (state->current_images[i] != self->images[i])
++        {
++          gsk_gl_image_bind_textures (GSK_GL_IMAGE (self->images[i]), GL_TEXTURE0 + 3 * i);
++          state->current_images[i] = self->images[i];
++        }
++      if (state->current_samplers[i] != self->samplers[i])
++        {
++          for (j = 0; j < 3; j++)
++            glBindSampler (3 * i + j, gsk_gl_device_get_sampler_id (GSK_GL_DEVICE (gsk_gpu_frame_get_device (frame)),
++                                                                    self->samplers[i]));
++          state->current_samplers[i] = self->samplers[i];
++        }
++    }
++  if (self->clip_mask && state->clip_mask != self->clip_mask)
++    {
++      gsk_gl_image_bind_textures (GSK_GL_IMAGE (self->clip_mask), GL_TEXTURE0 + 3 * 2);
++      glBindSampler (3 * 2, gsk_gl_device_get_sampler_id (GSK_GL_DEVICE (gsk_gpu_frame_get_device (frame)),
++                                                          GSK_GPU_SAMPLER_DEFAULT));
++      state->clip_mask = self->clip_mask;
++    }
++
++  if (gsk_gpu_frame_should_optimize (frame, GSK_GPU_OPTIMIZE_MERGE))
++    max_ops_per_draw = MAX_MERGE_OPS;
++  else
++    max_ops_per_draw = 1;
++
++  n_ops = self->n_ops;
++  for (next = op->next; next; next = next->next)
++    {
++      GskGpuShaderOp *next_shader = (GskGpuShaderOp *) next;
++
++      if (next->op_class != op->op_class ||
++          next->node_id != op->node_id ||
++          next_shader->flags != self->flags ||
++          next_shader->color_states != self->color_states ||
++          next_shader->variation != self->variation ||
++          next_shader->vertex_offset != self->vertex_offset + n_ops * shader_op_class->vertex_size ||
++          (shader_op_class->n_textures > 0 && (next_shader->images[0] != self->images[0] || next_shader->samplers[0] != self->samplers[0])) ||
++          (shader_op_class->n_textures > 1 && (next_shader->images[1] != self->images[1] || next_shader->samplers[1] != self->samplers[1])))
++        break;
++
++      n_ops += next_shader->n_ops;
++    }
++
++  for (i = 0; i < n_ops; i += max_ops_per_draw)
++    {
++      if (gdk_gl_context_has_feature (GDK_GL_CONTEXT (gsk_gpu_frame_get_context (frame)),
++                                      GDK_GL_FEATURE_BASE_INSTANCE))
++        {
++          glDrawArraysInstancedBaseInstance (GL_TRIANGLES,
++                                             0,
++                                             shader_op_class->n_instances,
++                                             MIN (max_ops_per_draw, n_ops - i),
++                                             self->vertex_offset / shader_op_class->vertex_size + i);
++        }
++      else
++        {
++          shader_op_class->setup_vao (self->vertex_offset + i * shader_op_class->vertex_size);
++
++          glDrawArraysInstanced (GL_TRIANGLES,
++                                 0,
++                                 shader_op_class->n_instances,
++                                 MIN (max_ops_per_draw, n_ops - i));
++        }
++    }
++
++  return next;
++}
++
++void
++gsk_gpu_shader_op_alloc (GskGpuFrame               *frame,
++                         const GskGpuShaderOpClass *op_class,
++                         GskGpuColorStates          color_states,
++                         guint32                    variation,
++                         GskGpuShaderClip           clip,
++                         GskGpuImage               *clip_mask,
++                         GskGpuImage              **images,
++                         GskGpuSampler             *samplers,
++                         gpointer                   out_vertex_data)
++{
++  GskGpuOp *last;
++  GskGpuShaderOp *last_shader;
++  gsize i, vertex_offset, vertex_size, texture_vertex_size;
++  guchar *vertex_data;
++  GskGpuShaderFlags flags;
++
++  flags = gsk_gpu_shader_flags_create (clip,
++                                       clip_mask != NULL,
++                                       op_class->n_textures > 0 ? gsk_gpu_image_get_shader_op (images[0]) : GDK_SHADER_DEFAULT,
++                                       op_class->n_textures > 0 && (gsk_gpu_image_get_flags (images[0]) & GSK_GPU_IMAGE_EXTERNAL),
++                                       op_class->n_textures > 1 ? gsk_gpu_image_get_shader_op (images[1]) : GDK_SHADER_DEFAULT,
++                                       op_class->n_textures > 1 && (gsk_gpu_image_get_flags (images[1]) & GSK_GPU_IMAGE_EXTERNAL));
++  texture_vertex_size = gsk_gpu_frame_get_texture_vertex_size (frame, op_class->n_textures);
++  vertex_size = texture_vertex_size + op_class->vertex_size;
++  vertex_offset = gsk_gpu_frame_reserve_vertex_data (frame, vertex_size);
++  vertex_data = gsk_gpu_frame_get_vertex_data (frame, vertex_offset);
++
++  gsk_gpu_frame_write_texture_vertex_data (frame,
++                                           vertex_data,
++                                           images,
++                                           samplers,
++                                           op_class->n_textures);
++
++  last = gsk_gpu_frame_get_last_op (frame);
++  /* careful: We're casting without checking, but the if() does the check */
++  last_shader = (GskGpuShaderOp *) last;
++  if (last &&
++      last->op_class == (const GskGpuOpClass *) op_class &&
++      last_shader->color_states == color_states &&
++      last_shader->variation == variation &&
++      last_shader->flags == flags &&
++      last_shader->clip_mask == clip_mask &&
++      last_shader->vertex_offset + last_shader->n_ops * vertex_size == vertex_offset &&
++      (op_class->n_textures < 1 || (last_shader->images[0] == images[0] && last_shader->samplers[0] == samplers[0])) &&
++      (op_class->n_textures < 2 || (last_shader->images[1] == images[1] && last_shader->samplers[1] == samplers[1])))
++    {
++      last_shader->n_ops++;
++    }
++  else
++    {
++      GskGpuShaderOp *self;
++      self = (GskGpuShaderOp *) gsk_gpu_frame_alloc_op (frame, &op_class->parent_class);
++
++      self->flags = flags;
++      self->color_states = color_states;
++      self->variation = variation;
++      self->vertex_offset = vertex_offset;
++      self->n_ops = 1;
++      for (i = 0; i < op_class->n_textures; i++)
++        {
++          self->images[i] = g_object_ref (images[i]);
++          self->samplers[i] = samplers[i];
++        }
++      if (clip_mask)
++        self->clip_mask = g_object_ref (clip_mask);
++    }
++
++  *((gpointer *) out_vertex_data) = vertex_data + texture_vertex_size;
++}
++
+--- a/gsk/gpu/gskvulkanframe.c
++++ b/gsk/gpu/gskvulkanframe.c
+@@ -326,13 +326,15 @@
+                                       });
+ 
+   if (vertex_buffer)
+-    vkCmdBindVertexBuffers (priv->vk_command_buffer,
+-                            0,
+-                            1,
+-                            (VkBuffer[1]) {
+-                                gsk_vulkan_buffer_get_vk_buffer (GSK_VULKAN_BUFFER (vertex_buffer))
+-                            },
+-                            (VkDeviceSize[1]) { 0 });
++    {
++      state.vk_vertex_buffer = gsk_vulkan_buffer_get_vk_buffer (GSK_VULKAN_BUFFER (vertex_buffer));
++      state.vk_vertex_buffer_offset = 0;
++      vkCmdBindVertexBuffers (priv->vk_command_buffer,
++                              0,
++                              1,
++                              &state.vk_vertex_buffer,
++                              &state.vk_vertex_buffer_offset);
++    }
+ 
+   gsk_semaphores_init (&semaphores.wait_semaphores);
+   gsk_semaphore_values_init (&semaphores.wait_semaphore_values);
+--- a/gsk/gpu/gskvulkanimage.c
++++ b/gsk/gpu/gskvulkanimage.c
+@@ -2,6 +2,10 @@
+ 
+ #include "gskvulkanimageprivate.h"
+ 
++#ifdef __APPLE__
++#include <TargetConditionals.h>
++#endif
++
+ #include "gskgpuutilsprivate.h"
+ #include "gskvulkanbufferprivate.h"
+ #include "gskvulkanframeprivate.h"
+@@ -601,13 +605,24 @@
+                                0, //with_mipmap ? (GSK_GPU_IMAGE_CAN_MIPMAP | GSK_GPU_IMAGE_RENDERABLE | GSK_GPU_IMAGE_FILTERABLE) : 0,
+                                width,
+                                height,
++#if defined (__APPLE__) && TARGET_OS_SIMULATOR
++                               /* Metal aborts there on a linear texture in memory that the CPU can write */
++                               VK_IMAGE_TILING_OPTIMAL,
++#else
+                                VK_IMAGE_TILING_LINEAR,
++#endif
+                                VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
+                                VK_IMAGE_USAGE_TRANSFER_DST_BIT |
+                                VK_IMAGE_USAGE_SAMPLED_BIT,
++#if defined (__APPLE__) && TARGET_OS_SIMULATOR
++                               VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
++                               VK_IMAGE_LAYOUT_UNDEFINED,
++                               0,
++#else
+                                VK_PIPELINE_STAGE_TRANSFER_BIT,
+                                VK_IMAGE_LAYOUT_PREINITIALIZED,
+                                VK_ACCESS_TRANSFER_WRITE_BIT,
++#endif
+                                VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+ 
+   return GSK_GPU_IMAGE (self);
+--- a/gtk/compose/meson.build
++++ b/gtk/compose/meson.build
+@@ -4,4 +4,5 @@
+   include_directories: [confinc, gtkinc],
+   dependencies: libgtk_private_dep,
+   install: false,
++  build_by_default: not os_ios,
+ )
 --- a/gtk/gtkcolorpicker.c
 +++ b/gtk/gtkcolorpicker.c
 @@ -22,7 +22,7 @@
@@ -107,6 +731,26 @@
  #endif
  #ifdef GDK_WINDOWING_ANDROID
    g_type_ensure (gtk_im_context_android_get_type ());
+--- a/gtk/gtknative.c
++++ b/gtk/gtknative.c
+@@ -28,6 +28,7 @@
+ #include "gtkcssnodeprivate.h"
+ #include "gtkcssshadowvalueprivate.h"
+ #include "gtknativeprivate.h"
++#include "gtkprivate.h"
+ #include "gtkwidgetprivate.h"
+ 
+ #include "inspector/window.h"
+@@ -182,6 +183,9 @@
+                                            widget->priv->render_node);
+ 
+       gsk_renderer_render (renderer, root, region);
++#ifdef GDK_WINDOWING_IOS
++      gtk_ios_window_drawn (widget, root);
++#endif
+ 
+       gsk_render_node_unref (root);
+ 
 --- a/gtk/gtkprivate.c
 +++ b/gtk/gtkprivate.c
 @@ -33,7 +33,7 @@
@@ -120,12 +764,13 @@
  _gtk_get_datadir (void)
 --- a/gtk/gtkprivate.h
 +++ b/gtk/gtkprivate.h
-@@ -163,5 +163,9 @@
+@@ -163,5 +163,10 @@
  
  #endif /* G_OS_WIN32 */
  
 +#ifdef GDK_WINDOWING_IOS
 +gboolean gtk_ios_window_is_main (GtkWindow *window);
++void gtk_ios_window_drawn (GtkWidget *widget, GskRenderNode *root);
 +#endif
 +
  G_END_DECLS
@@ -360,6 +1005,15 @@
  if os_win32
    wayland_enabled = false
    x11_enabled = false
+@@ -714,7 +723,7 @@
+ glslc = find_program('glslc', required: vulkan_enabled)
+ if vulkan_dep.found() and glslc.found()
+   have_vulkan = true
+-  vulkan_pkg_found = vulkan_dep.type_name() == 'pkgconfig'
++  vulkan_pkg_found = vulkan_dep.type_name() == 'pkgconfig' or ios_enabled
+ else
+   have_vulkan = false
+   vulkan_pkg_found = false
 @@ -913,9 +922,14 @@
  subdir('gsk')
  subdir('gtk')

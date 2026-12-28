@@ -14,6 +14,8 @@ out=${LIBREIOS_HOME:-$HOME/.local/share/libreios}
 jobs=$(sysctl -n hw.ncpu)
 readonly CA_DATE=2026-12-03
 readonly CA_SHA256=e356a5219f234da64b8589947e3a6f1ed9fc0906358c8d354d804bf3c0ff2f12
+readonly GLSLANG=16.7.0
+readonly GLSLANG_SHA256=68b6beb0d4575fdac61b0530a46a427993543124f751fd08954048b4bf6ec04e
 
 die() {
 	printf '%s: %s\n' "$(basename "$0")" "$1" >&2
@@ -26,6 +28,22 @@ fetch_certificates() {
 	curl -fsSL -o "$out/cacert.tmp" "https://curl.se/ca/cacert-$CA_DATE.pem" || die "cannot download the certificates"
 	printf '%s  %s\n' "$CA_SHA256" "$out/cacert.tmp" | shasum -a 256 -c --quiet - || die "the checksum of the certificates is wrong"
 	mv "$out/cacert.tmp" "$out/cacert.pem"
+}
+
+# GTK's shaders are compiled for Vulkan with glslang; "glslc" here calls it.
+build_shader_compiler() {
+	local work=$out/build/glslang archive=$out/build/glslang-$GLSLANG.tar.gz
+	cp "$here/glslc" "$out/tools/bin/glslc"
+	[[ -x $out/tools/bin/glslang ]] && return
+	"$out/tools/bin/pip" -q install cmake==4.5.2
+	curl -fsSL -o "$archive" "https://github.com/KhronosGroup/glslang/archive/refs/tags/$GLSLANG.tar.gz" ||
+		die "cannot download glslang"
+	printf '%s  %s\n' "$GLSLANG_SHA256" "$archive" | shasum -a 256 -c --quiet - || die "the checksum of glslang is wrong"
+	mkdir -p "$work" && tar -xzf "$archive" -C "$work" --strip-components 1
+	"$out/tools/bin/cmake" -G Ninja -S "$work" -B "$work/build" -DCMAKE_MAKE_PROGRAM="$out/tools/bin/ninja" \
+		-DCMAKE_BUILD_TYPE=Release -DENABLE_OPT=OFF -DENABLE_HLSL=OFF -DGLSLANG_TESTS=OFF -DBUILD_SHARED_LIBS=OFF
+	"$out/tools/bin/ninja" -C "$work/build" -j "${LIBREIOS_JOBS:-$jobs}" glslang-standalone
+	cp "$work/build/StandAlone/glslang" "$out/tools/bin/glslang"
 }
 
 setup_target() {
@@ -79,6 +97,8 @@ main() {
 	command -v pkg-config >/dev/null || die "pkg-config is not installed (brew install pkgconf)"
 	printf "[properties]\npkg_config_libdir = ['%s']\n" "$out/no-pkgconfig" >"$out/pkgconfig.ini"
 	fetch_certificates
+	printf 'build the shader compiler\n'
+	build_shader_compiler >"$out/build/glslang.log" 2>&1 || die "building glslang failed; see $out/build/glslang.log"
 	# iOS is configured with the tools of this Mac's GLib, so those come first
 	for target in "${targets[@]}"; do
 		if [[ $target == host ]]; then

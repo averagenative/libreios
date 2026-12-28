@@ -234,3 +234,19 @@ before its last line):
 
 Not tested: 10 minutes of idling, the app switcher, and background and
 scrolling on the phone.
+
+## Results: Vulkan
+
+- MoltenVK 1.4.2's full download has a library for the simulator too, so both
+  draw in the same way. It is used as its developers built it.
+- `glslc` comes from glslang, built into the toolchain's own tools directory:
+  one small source tree, and nothing of Homebrew.
+- In the simulator, Metal aborts on a linear texture in memory that the CPU can
+  write. GSK's direct upload is off there, and only there.
+- The layer is transparent: a black one gives menus black corners.
+- When Vulkan does not start, the Metal view is removed, and Cairo draws.
+  Checked with `GDK_DISABLE=vulkan`.
+- Touches carry the time of the finger, not of their handling. Otherwise a slow
+  first frame turns a flick into a jump to the end of a list.
+- Emoji need CoreText's word for it that they are in color: HarfBuzz does not
+  know Apple's format, and GSK draws them black.

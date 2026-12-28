@@ -39,3 +39,55 @@
      pangocairo_sources += [
        'pangocoretext.c',
        'pangocoretext-fontmap.c',
+--- a/pango/shape.c
++++ b/pango/shape.c
+@@ -31,6 +31,9 @@
+ #include "pango-item-private.h"
+ #include "pango-font-private.h"
+ 
++#ifdef __APPLE__
++#include <hb-coretext.h>
++#endif
+ #include <hb-ot.h>
+ 
+ /* {{{ Harfbuzz shaping */
+@@ -299,10 +302,27 @@
+   return transform;
+ }
+ 
++#ifdef __APPLE__
++/* Apple's emoji are in a format that HarfBuzz does not know */
+ static gboolean
++font_is_apple_color (hb_font_t *font)
++{
++  CTFontRef ct_font = hb_coretext_font_get_ct_font (font);
++
++  return ct_font != NULL &&
++         (CTFontGetSymbolicTraits (ct_font) & kCTFontTraitColorGlyphs) != 0;
++}
++#endif
++
++static gboolean
+ font_has_color (hb_font_t *font)
+ {
+   hb_face_t *face;
++
++#ifdef __APPLE__
++  if (font_is_apple_color (font))
++    return TRUE;
++#endif
+ 
+   face = hb_font_get_face (font);
+ 
+@@ -323,6 +343,11 @@
+   hb_face_t *face;
+   hb_blob_t *blob;
+ 
++#ifdef __APPLE__
++  if (font_is_apple_color (font))
++    return TRUE;
++#endif
++
+   face = hb_font_get_face (font);
+ 
+ #if HB_VERSION_ATLEAST (7, 0, 0)

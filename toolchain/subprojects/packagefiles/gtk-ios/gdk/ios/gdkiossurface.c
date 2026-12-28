@@ -103,13 +103,14 @@ _gdk_ios_surface_get_metal_layer (GdkIOSSurface *self)
       CAMetalLayer *layer = (CAMetalLayer *) view.layer;
       id<MTLDevice> device = MTLCreateSystemDefaultDevice ();
 
-      view.backgroundColor = [UIColor blackColor];
-      view.opaque = YES;
+      /* the corners and the shadow of a menu are transparent */
+      view.backgroundColor = [UIColor clearColor];
+      view.opaque = NO;
       view.autoresizingMask =
           UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
 
       layer.contentsScale = self->scale;
-      layer.opaque = YES;
+      layer.opaque = NO;
       layer.pixelFormat = MTLPixelFormatBGRA8Unorm;
       layer.framebufferOnly = YES;
       if (device != nil)
@@ -126,6 +127,20 @@ _gdk_ios_surface_get_metal_layer (GdkIOSSurface *self)
     }
 
   return (__bridge gpointer) ((__bridge UIView *) self->metal_view).layer;
+}
+
+/* When Vulkan did not start: Cairo draws into the image view */
+void
+_gdk_ios_surface_drop_metal_layer (GdkIOSSurface *self)
+{
+  if (self->metal_view == NULL)
+    return;
+
+  UIView *view = (__bridge_transfer UIView *) self->metal_view;
+
+  self->metal_view = NULL;
+  [view removeFromSuperview];
+  ((__bridge UIImageView *) self->image_view).hidden = NO;
 }
 
 void

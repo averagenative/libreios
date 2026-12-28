@@ -12,6 +12,11 @@ drag 200 780 200 420
 expect state.scroll > 200
 wait 1
 touch Row 40
+drag 200 420 200 800
+drag 200 420 200 800
+expect state.scroll = 0
+wait 1
+touch Row 2
 touch Menu
 wait 1
 touch Form

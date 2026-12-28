@@ -60,4 +60,16 @@ if meson.is_cross_build()
     libraries: ['-Wl,-u,_g_io_openssl_load'],
     requires: ['gioopenssl'],
   )
+
+  add_languages('objc', native: false)
+  record = static_library('libreios-record', '../shell/c/libreios-record.m',
+    objc_args: '-fobjc-arc', dependencies: dependency('gio-2.0'), install: true)
+  install_headers('../shell/c/libreios-record.h', subdir: 'libreios')
+  import('pkgconfig').generate(record,
+    name: 'libreios-record',
+    description: 'Sound from the microphone in an iOS app',
+    subdirs: 'libreios',
+    requires: ['gio-2.0'],
+    libraries: ['-framework', 'AVFAudio', '-framework', 'UIKit', '-framework', 'Foundation'],
+  )
 endif

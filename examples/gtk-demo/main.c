@@ -8,6 +8,9 @@
 
 #include <glib/gi18n.h>
 #include <gtk/gtk.h>
+#ifdef HAVE_RECORD
+#include <libreios-record.h>
+#endif
 #include <locale.h>
 
 static GKeyFile *state;
@@ -766,6 +769,53 @@ on_video(
 	note("page", "video");
 }
 
+#ifdef HAVE_RECORD
+static void
+on_recording(
+	GObject		*source,
+	GAsyncResult	*result,
+	gpointer	 data
+)
+{
+	GError *error = NULL;
+
+	(void)source;
+	(void)data;
+	if (libreios_record_finish(result, &error))
+		note("recording", "runs");
+	else
+		note("recording", g_error_matches(error, G_IO_ERROR, G_IO_ERROR_PERMISSION_DENIED) ?
+			"refused" : error->message);
+	g_clear_error(&error);
+}
+
+/* Records, and at the second time plays what it heard */
+static void
+on_record(
+	GSimpleAction	*action,
+	GVariant	*parameter,
+	gpointer	 app
+)
+{
+	gchar *path = g_build_filename(g_get_user_data_dir(), "recording.m4a", NULL);
+
+	(void)action;
+	(void)parameter;
+	if (libreios_record_get_active()) {
+		GtkWidget *video = gtk_video_new();
+
+		libreios_record_stop();
+		note("recording", "stopped");
+		gtk_video_set_filename(GTK_VIDEO(video), path);
+		gtk_window_set_child(gtk_application_get_active_window(app), video);
+		gtk_media_stream_play(gtk_video_get_media_stream(GTK_VIDEO(video)));
+	} else {
+		libreios_record_async(path, NULL, on_recording, NULL);
+	}
+	g_free(path);
+}
+#endif
+
 static void
 on_shortcut(
 	GSimpleAction	*action,
@@ -855,6 +905,9 @@ on_activate(
 	g_menu_append(menu, "Withdraw", "app.withdraw");
 	g_menu_append(menu, "Video", "app.video");
 	g_menu_append(menu, "Broken film", "app.broken");
+#ifdef HAVE_RECORD
+	g_menu_append(menu, "Record", "app.record");
+#endif
 	gtk_menu_button_set_icon_name(GTK_MENU_BUTTON(menu_button), "open-menu-symbolic");
 	/* VoiceOver reads it, as there is no text */
 	gtk_widget_set_tooltip_text(menu_button, "Menu");
@@ -944,6 +997,9 @@ main(
 		{ "withdraw", on_withdraw, NULL, NULL, NULL, { 0 } },
 		{ "video", on_video, NULL, NULL, NULL, { 0 } },
 		{ "broken", on_video, NULL, NULL, NULL, { 0 } },
+#ifdef HAVE_RECORD
+		{ "record", on_record, NULL, NULL, NULL, { 0 } },
+#endif
 		{ "shortcut", on_shortcut, NULL, NULL, NULL, { 0 } },
 		{ "form", on_form, NULL, NULL, NULL, { 0 } },
 		{ "quit", on_quit, NULL, NULL, NULL, { 0 } }

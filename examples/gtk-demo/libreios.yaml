@@ -1,8 +1,9 @@
-# An ordinary GTK program; nothing in it is of iOS.
+# An ordinary GTK program; only its recording is of iOS.
 app:
   name: GTK demo
   id: org.libreios.gtkdemo
   version: 0.1.0
+  microphone: The demo records a sound and plays it to you.
   languages: [ar, de, ja, zh_CN]
 kind: gtk
 build:

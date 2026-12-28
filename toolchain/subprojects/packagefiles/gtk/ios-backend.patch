@@ -676,41 +676,68 @@
  #include "gtkwidgetprivate.h"
  #include "gtkwindow.h"
  
-@@ -688,7 +689,48 @@
+@@ -77,6 +78,9 @@
+         a given context. */
+   guint32 id;
+ 
++  /* the nodes for the children far before and far after what is seen */
++  guint32 far_ids[2];
++
+   GtkAccessKitTextLayout single_text_layout;
+   GHashTable *text_view_lines;
+   GHashTable *text_view_lines_by_id;
+@@ -133,6 +137,7 @@
+ 
+   g_clear_object (&self->root);
+   self->single_text_layout.id = 0;
++  self->far_ids[0] = self->far_ids[1] = 0;
+   g_clear_pointer (&self->single_text_layout.children, g_array_unref);
+   g_clear_pointer (&self->text_view_lines, g_hash_table_destroy);
+   g_clear_pointer (&self->text_view_lines_by_id, g_hash_table_destroy);
+@@ -688,7 +693,67 @@
    return self->id;
  }
  
 +#ifdef GDK_WINDOWING_IOS
-+/* A long list is larger than what is seen of it. With the visible part as its
-+ * bounds, AccessKit leaves out the rows beyond, except for the next ones. */
- static void
-+clip_to_scrolled_window (GtkAccessible  *accessible,
-+                         accesskit_node *node,
-+                         accesskit_rect *bounds)
++/* What is seen of a long list or text that is scrolled, in its own coordinates;
++ * FALSE if all is */
++static gboolean
++get_visible_part (GtkAccessible   *accessible,
++                  graphene_rect_t *visible)
 +{
 +  GtkWidget *scrolled;
-+  graphene_rect_t own, visible;
++  graphene_rect_t own;
++  int x, y, width, height;
 +
-+  if (!GTK_IS_WIDGET (accessible))
-+    return;
-+
-+  if (GTK_IS_SCROLLED_WINDOW (accessible))
-+    {
-+      accesskit_node_set_clips_children (node);
-+      return;
-+    }
++  if (!GTK_IS_WIDGET (accessible) ||
++      !gtk_accessible_get_bounds (accessible, &x, &y, &width, &height))
++    return FALSE;
 +
 +  /* only what the scrolling itself moves hears of it */
 +  scrolled = gtk_widget_get_parent (GTK_WIDGET (accessible));
 +  if (GTK_IS_VIEWPORT (scrolled))
 +    scrolled = gtk_widget_get_parent (scrolled);
 +  if (!GTK_IS_SCROLLED_WINDOW (scrolled) ||
-+      !gtk_widget_compute_bounds (scrolled, GTK_WIDGET (accessible), &visible))
-+    return;
++      !gtk_widget_compute_bounds (scrolled, GTK_WIDGET (accessible), visible))
++    return FALSE;
 +
-+  graphene_rect_init (&own, 0, 0, bounds->x1, bounds->y1);
-+  if ((own.size.height > visible.size.height || own.size.width > visible.size.width) &&
-+      graphene_rect_intersection (&own, &visible, &visible))
++  graphene_rect_init (&own, 0, 0, width, height);
++  return (height > visible->size.height || width > visible->size.width) &&
++         graphene_rect_intersection (&own, visible, visible);
++}
++
++/* With the visible part as its bounds, AccessKit leaves out the rows beyond,
++ * except for the next ones. */
+ static void
++clip_to_scrolled_window (GtkAccessible  *accessible,
++                         accesskit_node *node,
++                         accesskit_rect *bounds)
++{
++  graphene_rect_t visible;
++
++  if (GTK_IS_SCROLLED_WINDOW (accessible))
++    accesskit_node_set_clips_children (node);
++  else if (get_visible_part (accessible, &visible))
 +    {
 +      bounds->x0 = visible.origin.x;
 +      bounds->y0 = visible.origin.y;
@@ -719,13 +746,23 @@
 +      accesskit_node_set_clips_children (node);
 +    }
 +}
++
++static gboolean
++has_focus_inside (GtkAccessible *accessible)
++{
++  GtkRoot *root = GTK_IS_WIDGET (accessible) ? gtk_widget_get_root (GTK_WIDGET (accessible)) : NULL;
++  GtkWidget *focus = root != NULL ? gtk_root_get_focus (root) : NULL;
++
++  return focus != NULL && (focus == GTK_WIDGET (accessible) ||
++                           gtk_widget_is_ancestor (focus, GTK_WIDGET (accessible)));
++}
 +#endif
 +
 +static void
  set_bounds (GtkAccessible *accessible, accesskit_node *node)
  {
    int x, y, width, height;
-@@ -699,6 +741,10 @@
+@@ -699,6 +764,10 @@
        accesskit_affine transform;
        accesskit_rect bounds = {0, 0, width, height};
  
@@ -736,7 +773,7 @@
        if (GTK_IS_ROOT (accessible) && GTK_IS_NATIVE (accessible))
          {
            GdkSurface *surface = gtk_native_get_surface (GTK_NATIVE (accessible));
-@@ -992,7 +1038,34 @@
+@@ -992,7 +1061,34 @@
    return FALSE;
  }
  
@@ -771,7 +808,7 @@
  set_bounds_from_pango (accesskit_node *node,
                         PangoRectangle *pango_rect,
                         double          offset_x,
-@@ -1119,14 +1192,13 @@
+@@ -1119,14 +1215,13 @@
                    int *log_widths = g_new0 (int, item->num_chars);
                    GArray *char_lengths =
                      g_array_new (FALSE, FALSE, sizeof (uint8_t));
@@ -787,7 +824,7 @@
                    guint char_count = 0;
                    float char_pos = 0.0f;
  
-@@ -1193,14 +1265,11 @@
+@@ -1193,14 +1288,11 @@
                          {
                            float width = 0.0f;
  
@@ -805,7 +842,7 @@
                              }
  
                            do
-@@ -1224,22 +1293,14 @@
+@@ -1224,22 +1316,14 @@
                        char_count++;
                      }
  
@@ -832,7 +869,7 @@
                    accesskit_node_set_character_positions (node,
                                                            char_positions->len,
                                                            (float *) char_positions->data);
-@@ -1306,7 +1367,6 @@
+@@ -1306,7 +1390,6 @@
                accesskit_node_set_text_direction (node, dir);
  
                accesskit_node_set_character_lengths (node, char_count, &char_len);
@@ -840,7 +877,7 @@
                accesskit_node_set_character_positions (node, char_count, &coord);
                accesskit_node_set_character_widths (node, char_count, &coord);
  
-@@ -1531,7 +1591,13 @@
+@@ -1531,7 +1614,13 @@
     * to stay valid as long as the widget's set of enabled actions doesn't
     * change between the two calls.
     */
@@ -854,7 +891,69 @@
      {
        GtkWidget *widget = GTK_WIDGET (accessible);
        GtkWidget *parent = gtk_widget_get_parent (widget);
-@@ -1798,6 +1864,22 @@
+@@ -1571,6 +1660,18 @@
+ 
+   set_bounds (accessible, node);
+ 
++#ifdef GDK_WINDOWING_IOS
++  /* AccessKit looks at each child again and again, for each row that is seen.
++   * With 1000 of them VoiceOver waits, and iOS loses keys. So those that are
++   * more than a page away are in two hidden groups, and cost nothing. */
++  accesskit_node *far_nodes[2] = { NULL, NULL };
++  graphene_rect_t near;
++  gboolean clipped = get_visible_part (accessible, &near), passed = FALSE;
++
++  if (clipped)
++    graphene_rect_inset (&near, -near.size.width, -near.size.height);
++#endif
++
+   while (child)
+     {
+       GtkATContext *child_ctx = gtk_accessible_get_at_context (child);
+@@ -1578,12 +1679,42 @@
+       GtkAccessible *next = gtk_accessible_get_next_accessible_sibling (child);
+ 
+       g_assert (gtk_at_context_is_realized (child_ctx));
++#ifdef GDK_WINDOWING_IOS
++      int x, y, width, height;
++
++      if (clipped && gtk_accessible_get_bounds (child, &x, &y, &width, &height) &&
++          !graphene_rect_intersection (&near, &GRAPHENE_RECT_INIT (x, y, width, height), NULL) &&
++          !has_focus_inside (child))
++        {
++          if (far_nodes[passed] == NULL)
++            {
++              if (self->far_ids[passed] == 0)
++                self->far_ids[passed] = gtk_accesskit_root_new_id (self->root);
++              far_nodes[passed] = accesskit_node_new (ACCESSKIT_ROLE_GENERIC_CONTAINER);
++              accesskit_node_set_hidden (far_nodes[passed]);
++              accesskit_node_push_child (node, self->far_ids[passed]);
++            }
++          accesskit_node_push_child (far_nodes[passed], child_accesskit_ctx->id);
++        }
++      else
++        {
++          passed = TRUE;
++          accesskit_node_push_child (node, child_accesskit_ctx->id);
++        }
++#else
+       accesskit_node_push_child (node, child_accesskit_ctx->id);
++#endif
+       g_object_unref (child_ctx);
+       g_object_unref (child);
+       child = next;
+     }
+ 
++#ifdef GDK_WINDOWING_IOS
++  for (int i = 0; i < 2; i++)
++    if (far_nodes[i] != NULL)
++      accesskit_tree_update_push_node (update, self->far_ids[i], far_nodes[i]);
++#endif
++
+   set_flag_from_state (ctx, GTK_ACCESSIBLE_STATE_BUSY,
+                        accesskit_node_set_busy, node);
+   set_flag_from_state (ctx, GTK_ACCESSIBLE_STATE_DISABLED,
+@@ -1798,6 +1929,22 @@
        else
          tooltip_text = NULL;
  
@@ -877,7 +976,7 @@
        if (!tooltip_text && gtk_at_context_is_nested_button (ctx))
          {
            GtkAccessible *parent = gtk_accessible_get_accessible_parent (accessible);
-@@ -1816,6 +1898,9 @@
+@@ -1816,6 +1963,9 @@
        PangoLayout *layout = gtk_label_get_layout (label);
        float x, y;
  

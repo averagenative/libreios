@@ -28,6 +28,7 @@ Coordinates are points from the upper left corner of the window.
 |---|---|
 | `app ID` | the app to test; must come first. `com.apple.springboard` is iOS itself |
 | `state-file PATH` | in the app's data container; default `Library/Application Support/data/ui-state` |
+| `env NAME=VALUE` | a variable of the program, from the next `launch` on |
 | `launch`, `launch de`, `end` | in the language of the phone, or another; `launch` removes an old state file, and ends an app that runs |
 | `background`, `return` | home button, and back to the app |
 | `tap X Y`, `double-tap X Y`, `long-press X Y SECONDS` | |

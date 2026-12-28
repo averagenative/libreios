@@ -62,11 +62,18 @@ struct _GtkIOSMediaFile
  * and may come back after the last. */
 static NSMutableSet *heard;
 
+/* libreios-record has the sound: another category would end the recording */
+static BOOL
+is_recording (void)
+{
+  return [AVAudioSession.sharedInstance.category isEqualToString:AVAudioSessionCategoryPlayAndRecord];
+}
+
 static void
 let_others_play (void)
 {
   dispatch_after (dispatch_time (DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue (), ^{
-    if (heard.count > 0)
+    if (heard.count > 0 || is_recording ())
       return;
     /* it can take long, and must not stop the drawing */
     dispatch_async (dispatch_get_global_queue (QOS_CLASS_UTILITY, 0), ^{
@@ -264,7 +271,8 @@ get_ending (const guchar *data,
     {
       [heard addObject:key];
       /* also with the silent switch on, as other players */
-      [AVAudioSession.sharedInstance setCategory:AVAudioSessionCategoryPlayback error:nil];
+      if (!is_recording ())
+        [AVAudioSession.sharedInstance setCategory:AVAudioSessionCategoryPlayback error:nil];
     }
   else
     {
@@ -290,7 +298,7 @@ get_ending (const guchar *data,
   BOOL sound = gtk_media_stream_has_audio (stream) && !gtk_media_stream_get_muted (stream);
 
   /* a player without sound must not end the music of another app */
-  if (!sound && heard.count == 0)
+  if (!sound && heard.count == 0 && !is_recording ())
     [AVAudioSession.sharedInstance setCategory:AVAudioSessionCategoryAmbient error:nil];
   [self updateHeard:YES];
   if (gtk_media_stream_get_ended (stream))

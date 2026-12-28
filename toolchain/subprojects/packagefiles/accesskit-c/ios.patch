@@ -11,3 +11,14 @@
  apple_systems = ['darwin', 'ios', 'tvos', 'visionos', 'watchos']
  non_macos_apple_systems = ['ios', 'tvos', 'visionos', 'watchos']
  cc = meson.get_compiler('c')
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -39,7 +39,7 @@
+ 
+ [profile.release]
+ lto = true
+-opt-level = "z"
++opt-level = 3
+ codegen-units = 1
+ panic = "abort"
+ debug = true

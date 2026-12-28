@@ -187,7 +187,9 @@ li_info_plist(
 	/* a mouse is a mouse, not a finger */
 	if (config->kind == LI_KIND_GTK)
 		g_string_append(text, "\t<key>UIApplicationSupportsIndirectInputEvents</key><true/>\n");
-	/* iOS ends a program that asks for Face ID without it */
+	/* iOS ends a program that asks for one of these without it */
+	if (config->microphone != NULL)
+		plist_string(text, "NSMicrophoneUsageDescription", config->microphone);
 	if (config->face_id != NULL)
 		plist_string(text, "NSFaceIDUsageDescription", config->face_id);
 	/* plain http only to this device, and only when the program is in the app */

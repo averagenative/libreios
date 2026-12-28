@@ -99,6 +99,8 @@ web:
   Meson build makes with `i18n.gettext()` come along; that needs `msgfmt`.
 - An app turns with the phone. To keep one direction, set `app.orientation` to
   `portrait` or `landscape`.
+- To record sound, link `libreios-record` (pkg-config), see
+  `<libreios-record.h>`, and say what for in `app.microphone`, one sentence.
 - Before a program uses Face ID, say what for in `app.face_id`, one sentence.
 - iOS stops an app in the background, and its program with it.
 
@@ -162,7 +164,8 @@ What does not, or is not tested yet:
 - push messages
 - VoiceOver by ear: the names, kinds and places of the controls reach iOS, but
   nobody has listened to it yet
-- recording sound, and video beside the sound of another app
+- recording sound (refusing it is tested), and video beside the sound of another
+  app, on a phone
 
 VoiceOver needs AccessKit, which is written in Rust: install rustup and the target
 that `toolchain/build.sh` names, before the first build. Without it, GTK apps work

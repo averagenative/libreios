@@ -372,6 +372,14 @@ compare(
 	} else if ([verb isEqualToString:@"keys"]) {
 		[self needKeyboard];
 		[self tapKeys:rest];
+	} else if ([verb isEqualToString:@"env"]) {
+		/* for the next launch: env NAME=VALUE */
+		NSRange sign = [rest rangeOfString:@"="];
+		NSMutableDictionary *environment = [self.app.launchEnvironment mutableCopy];
+
+		XCTAssert(sign.location != NSNotFound, @"env needs NAME=VALUE");
+		environment[[rest substringToIndex:sign.location]] = [rest substringFromIndex:NSMaxRange(sign)];
+		self.app.launchEnvironment = environment;
 	} else if ([verb isEqualToString:@"key"]) {
 		/* a key of a hardware keyboard, after its modifiers: key command shift a.
 		 * XCTest sends nothing for the delete key. */

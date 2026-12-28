@@ -399,6 +399,19 @@ All in the simulator; the phone is still to do.
   internal actions, as `window.close`, on windows; they are left out on iOS.
 - A list row is named after the labels in it, and a label always has its text:
   that of a menu entry had none.
-- A list of 1000 rows took iOS 3 seconds to walk through. GTK now tells which part
-  of it is seen, and only those rows and the next are there.
+- A list of 1000 rows took iOS seconds to walk through, and meanwhile it lost keys
+  of a hardware keyboard: 15 of 180, against 0 of 144 without accessibility. Three
+  changes brought that to 0 of 144 and to the same speed: GTK tells which part of
+  a list is seen; rows more than a page away are in a hidden group; and AccessKit
+  is built for speed, not for size.
 - Rust is optional. Homebrew's cannot build for iOS, so rustup's comes first.
+
+## Results: the microphone
+
+- GTK has no recording, so `libreios-record` is a small library beside it: one
+  recording, AAC in an m4a file. It ends at a phone call and when the app leaves
+  the screen, with a complete file.
+- iOS ends an app that asks without a reason. Without `app.microphone` the
+  program gets an error instead.
+- `record-refused.steps` checks the refusal. Allowing it is for a phone: the
+  simulator would listen to the Mac.

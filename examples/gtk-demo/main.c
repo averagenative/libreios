@@ -67,6 +67,20 @@ on_changed(
 }
 
 static void
+on_buffer_changed(
+	GtkTextBuffer	*buffer,
+	gpointer	 user_data
+)
+{
+	gchar *text;
+
+	(void)user_data;
+	g_object_get(buffer, "text", &text, NULL);
+	note("lines", text);
+	g_free(text);
+}
+
+static void
 on_scrolled(
 	GtkAdjustment	*adjustment,
 	gpointer	 user_data
@@ -171,6 +185,8 @@ on_activate(
 	GtkWidget *button = gtk_button_new_with_label("Click me");
 	GtkWidget *entry = gtk_entry_new();
 	GtkWidget *area = gtk_drawing_area_new();
+	GtkWidget *text_scrolled = gtk_scrolled_window_new();
+	GtkWidget *text_view = gtk_text_view_new();
 	GtkWidget *scrolled = gtk_scrolled_window_new();
 	GtkWidget *list = gtk_list_box_new();
 	GMenu *menu = g_menu_new();
@@ -187,6 +203,9 @@ on_activate(
 	gtk_entry_set_placeholder_text(GTK_ENTRY(entry), "Type here");
 	gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(area), draw, NULL, NULL);
 	gtk_drawing_area_set_content_height(GTK_DRAWING_AREA(area), 60);
+	gtk_text_view_set_wrap_mode(GTK_TEXT_VIEW(text_view), GTK_WRAP_WORD_CHAR);
+	gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(text_scrolled), text_view);
+	gtk_scrolled_window_set_min_content_height(GTK_SCROLLED_WINDOW(text_scrolled), 70);
 	for (i = 1; i <= 1000; i++) {
 		gchar *text = g_strdup_printf("Row %d", i);
 
@@ -204,10 +223,13 @@ on_activate(
 	gtk_box_append(GTK_BOX(box), button);
 	gtk_box_append(GTK_BOX(box), entry);
 	gtk_box_append(GTK_BOX(box), area);
+	gtk_box_append(GTK_BOX(box), text_scrolled);
 	gtk_box_append(GTK_BOX(box), scrolled);
 
 	g_signal_connect(button, "clicked", G_CALLBACK(on_clicked), NULL);
 	g_signal_connect(entry, "changed", G_CALLBACK(on_changed), NULL);
+	g_signal_connect(gtk_text_view_get_buffer(GTK_TEXT_VIEW(text_view)), "changed",
+		G_CALLBACK(on_buffer_changed), NULL);
 	g_signal_connect(gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(scrolled)), "value-changed",
 		G_CALLBACK(on_scrolled), NULL);
 	g_signal_connect(window, "notify::suspended", G_CALLBACK(on_suspended), NULL);

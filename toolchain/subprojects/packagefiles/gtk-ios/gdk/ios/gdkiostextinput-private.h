@@ -23,8 +23,38 @@
 
 G_BEGIN_DECLS
 
-typedef void (* GdkIOSTextFunc) (const char *text,
-                                 gpointer    data);
+/* The text around the cursor, as the text widget gives it. */
+typedef struct
+{
+  char *text;
+  int   cursor;  /* in characters of the text */
+  int   anchor;  /* the other end of the selection */
+  int   base;    /* where the text begins in the whole text of the widget */
+} GdkIOSText;
+
+/* What the input method does for UIKit. Offsets are in characters: those of
+ * remove() from the cursor, the others from the start of the text. */
+typedef struct
+{
+  gboolean (* get_text)  (gpointer      data,
+                          GdkIOSText   *text);
+  void     (* commit)    (gpointer      data,
+                          const char   *text);
+  void     (* remove)    (gpointer      data,
+                          int           offset,
+                          int           length);
+  void     (* select)    (gpointer      data,
+                          int           cursor,
+                          int           anchor);
+  /* the text being composed, "" for none */
+  void     (* compose)   (gpointer      data,
+                          const char   *text,
+                          int           cursor);
+  /* where the cursor would be, in the surface that is returned */
+  GdkSurface * (* get_caret) (gpointer      data,
+                              int           offset,
+                              GdkRectangle *caret);
+} GdkIOSTextClient;
 
 /* The values are those of UITextInputTraits. */
 typedef struct
@@ -32,12 +62,17 @@ typedef struct
   int      keyboard;
   int      capitals;
   gboolean secret;
+  gboolean correct; /* corrections and suggestions */
 } GdkIOSTextTraits;
 
-void _gdk_ios_text_input_start (const GdkIOSTextTraits *traits,
-                                GdkIOSTextFunc          commit,
-                                gpointer                data);
-void _gdk_ios_text_input_stop  (gpointer                data);
+void _gdk_ios_text_input_start   (const GdkIOSTextTraits *traits,
+                                  const GdkIOSTextClient *client,
+                                  gpointer                data);
+void _gdk_ios_text_input_stop    (gpointer                data);
+/* the text, the cursor or its place may have changed */
+void _gdk_ios_text_input_changed (gpointer                data);
+/* accept what is being composed */
+void _gdk_ios_text_input_finish  (gpointer                data);
 gboolean _gdk_ios_text_input_is_active (void);
 
 G_END_DECLS

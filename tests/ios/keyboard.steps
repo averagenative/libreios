@@ -1,0 +1,19 @@
+# the lower half of the probe is a text field
+app org.libreios.probe
+launch
+expect keyboard.shown = 0
+tap 200 700
+expect keyboard.shown = 1
+expect keyboard.top = state.keyboard_top
+screenshot keyboard
+tree keyboard
+
+keys Hi u2
+expect state.text = Hi u2
+delete
+expect state.text = Hi u
+keys , o
+expect state.text = Hi u, o
+
+tap 200 200
+expect keyboard.shown = 0

@@ -26,7 +26,17 @@ build/test-libreios: tests/test-libreios.c $(LIB_SRC) $(wildcard src/*.h) Makefi
 test: build/test-libreios
 	build/test-libreios
 
+# tests that touch apps in a simulator, see tests/ios/README.md
+ui-test: build/libreios
+	@test -n "$(SIMULATOR)" || { echo "usage: make ui-test SIMULATOR=<udid>" >&2; exit 2; }
+	xcrun simctl bootstatus $(SIMULATOR) -b >/dev/null
+	build/libreios run -s $(SIMULATOR) examples/hello
+	tests/ios/run -s $(SIMULATOR) tests/ios/*.steps
+	@echo "this one must fail:"
+	! tests/ios/run -s $(SIMULATOR) tests/ios/broken/state.steps >build/broken.out
+	grep '^FAIL state.steps:6: expect state.touches = 2' build/broken.out
+
 clean:
 	rm -rf build
 
-.PHONY: all test clean
+.PHONY: all test ui-test clean

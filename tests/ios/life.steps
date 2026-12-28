@@ -1,0 +1,27 @@
+# rotation, dark mode, background and return
+app org.libreios.probe
+appearance light
+launch
+expect state.dark = 0
+appearance dark
+expect state.dark = 1
+
+rotate landscape-left
+expect state.width = window.width
+expect state.width > state.height
+tap 700 100
+expect state.x = 700
+expect state.y = 100
+rotate landscape-right
+tap 60 300
+expect state.x = 60
+expect state.y = 300
+rotate portrait
+expect state.height > state.width
+
+background
+expect state.active = 0
+return
+expect state.active = 1
+expect state.touches = 2
+end

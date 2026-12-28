@@ -498,6 +498,36 @@ add_icon(
 	return ok;
 }
 
+/* A profile may allow every Keychain group of the team and, for some, every
+ * app id; the app's signature names the one it is. */
+static gboolean
+narrow_rights(
+	const LiConfig	*config,
+	const gchar	*rights,
+	GError		**error
+)
+{
+	const gchar *argv[] = { "/usr/bin/plutil", "-extract", "com\\.apple\\.developer\\.team-identifier", "raw",
+		"-o", "-", rights, NULL };
+	gchar *team = NULL;
+	gchar *id;
+	gchar *groups;
+	gboolean ok;
+
+	if (!run_argv(NULL, NULL, (gchar **)argv, &team, error))
+		return FALSE;
+	id = g_strdup_printf("%s.%s", g_strstrip(team), config->id);
+	groups = g_strdup_printf("[\"%s\"]", id);
+	ok = li_run(NULL, NULL, error, "/usr/bin/plutil", "-replace", "application-identifier", "-string", id,
+			rights, NULL) &&
+		li_run(NULL, NULL, error, "/usr/bin/plutil", "-replace", "keychain-access-groups", "-json", groups,
+			rights, NULL);
+	g_free(groups);
+	g_free(id);
+	g_free(team);
+	return ok;
+}
+
 static gboolean
 sign(
 	const LiConfig	*config,
@@ -525,6 +555,7 @@ sign(
 					"-o", profile, NULL) &&
 				li_run(NULL, NULL, error, "/usr/bin/plutil", "-extract", "Entitlements", "xml1",
 					"-o", rights, profile, NULL) &&
+				narrow_rights(config, rights, error) &&
 				li_run(NULL, NULL, error, "/usr/bin/codesign", "--force", "--sign", identity,
 					"--timestamp=none", "--entitlements", rights, app, NULL);
 		else if (ok)

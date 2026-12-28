@@ -1,0 +1,31 @@
+# examples/gtk-demo on an iPhone 16 Pro whose first keyboard is Japanese
+# (Romaji): text that is being composed. tests/ios/README.md has the setup.
+app org.libreios.gtkdemo
+state-file Library/Application Support/data/share/state.ini
+launch
+tap 200 214
+wait 1
+keys nihon
+wait 1
+screenshot composing
+# the first candidate
+tap 30 565
+expect state.text = 日本
+
+# Return accepts what is composed
+keys neko
+delete
+wait 1
+screenshot shorter
+tap 351 775
+expect state.text = 日本ね
+
+# a tap elsewhere keeps what is composed
+tap 200 330
+wait 1
+keys inu
+wait 1
+tap 200 214
+wait 1
+expect state.lines = いぬ
+screenshot end

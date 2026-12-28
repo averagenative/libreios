@@ -120,14 +120,14 @@ build/libreios run examples/gtk-demo
 What works, tested in the simulator:
 
 - taps, drags and flicks; menus and dialogs
-- the on-screen keyboard, with autocorrect
+- the on-screen keyboard, with autocorrect, and Japanese typing
 - turning the phone, the safe area, going to the background and back
 - Arabic, Chinese and emoji, in the fonts of iOS
 
 What does not, or is not tested yet:
 
 - a real iPhone, and iPad windows
-- Japanese and Chinese typing, copy and paste, a hardware keyboard
+- Chinese typing, dictation, copy and paste, a hardware keyboard
 - drawing with the GPU: GTK draws with Cairo for now
 - VoiceOver, file and photo pickers, video and sound, notifications, libadwaita
 

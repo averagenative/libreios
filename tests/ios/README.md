@@ -62,6 +62,21 @@ once and not twice, `wait 1` before `expect state.clicks = 1`.
 - `gtk/`: for `examples/gtk-demo`, with places for an iPhone 16 Pro
 - `broken/`: must fail; `make ui-test` checks that it does
 
+## A Japanese keyboard
+
+`gtk/japanese.steps` needs one as the first keyboard. In a simulator that is
+only for tests:
+
+```sh
+ja='ja_JP-Romaji@sw=QWERTY-Japanese;hw=Automatic' en='en_US@sw=QWERTY;hw=Automatic'
+xcrun simctl spawn <udid> defaults write -g AppleKeyboards -array "$ja" "$en"
+xcrun simctl spawn <udid> defaults write -g AppleKeyboardsExpanded -int 1
+xcrun simctl spawn <udid> defaults write com.apple.keyboard.preferences KeyboardLastUsed "$ja"
+xcrun simctl shutdown <udid> && xcrun simctl boot <udid>
+```
+
+The other tests need `$en` in both places, and a restart.
+
 ## Limits
 
 - Pinch has no place: public API pinches an element, and an app without an

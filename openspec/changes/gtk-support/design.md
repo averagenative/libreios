@@ -294,3 +294,16 @@ half a millisecond is left for the jitter of the clock.
   95% of the gaps 16.8 ms, and 6.0 ms of work.
 - 60 frames a second. A screen of 120 Hz needs a key in `Info.plist`, and more
   work each second; that is a decision for later.
+
+## Results: settings and links
+
+- The settings of iOS come through `GtkSettings`. The view that listens for them
+  has a window of its own: the app's window has its style overridden, so that
+  the clock is black on light and white on dark.
+- Text follows the size on the phone up to twice the usual size. The largest
+  sizes for weak eyes are three times; most GTK windows would then be wider than
+  the screen.
+- The shell sets `LANG` and `LANGUAGE` from the languages of the phone. A program
+  is mirrored for Arabic or Hebrew also when it has no translation, as on Linux.
+- An address goes to iOS. A program learns when no app opens it. A mail link was
+  not tried: the simulator has no mail app.

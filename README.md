@@ -125,6 +125,9 @@ What works, tested in the simulator:
 - `GtkFileDialog` with the file picker of iOS, for opening, saving and folders;
   a dialog with a filter for images only shows the photos, with no question for
   permission
+- dark mode, more contrast, text size, reduced motion, and right-to-left layout
+  for languages that need it, as they are set on the phone
+- links, and `GtkFileLauncher`, which shows the file with a button to share it
 - selecting with two taps or by holding, and cut, copy and paste
 - turning the phone, the safe area, going to the background and back
 - Arabic, Chinese and emoji, in the fonts of iOS

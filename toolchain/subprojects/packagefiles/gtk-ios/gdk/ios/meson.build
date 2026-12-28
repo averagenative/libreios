@@ -11,6 +11,7 @@ gdk_ios_sources = files([
   'gdkiospopup.c',
   'gdkiosroot.c',
   'gdkiosseat.c',
+  'gdkiossettings.c',
   'gdkiossurface.c',
   'gdkiostextinput.c',
   'gdkiostoplevel.c',

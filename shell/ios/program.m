@@ -8,8 +8,38 @@
 #import "program.h"
 
 #include <dlfcn.h>
+#include <locale.h>
 #include <stdlib.h>
 #include <unistd.h>
+#include <xlocale.h>
+
+/* C programs take the language from LANG. iOS does not set it, and has not
+ * every pair of language and country. LANGUAGE is for gettext. */
+static void
+set_language(void)
+{
+	NSLocale *language = [NSLocale localeWithLocaleIdentifier:NSLocale.preferredLanguages.firstObject ?: @"en"];
+	NSString *country = NSLocale.currentLocale.countryCode ?: language.countryCode ?: @"US";
+	NSMutableArray<NSString *> *codes = [NSMutableArray array];
+
+	if (getenv("LANG") != NULL)
+		return;
+	for (NSString *name in NSLocale.preferredLanguages)
+		[codes addObject:[NSLocale localeWithLocaleIdentifier:name].languageCode ?: @"en"];
+	setenv("LANGUAGE", [codes componentsJoinedByString:@":"].UTF8String, 0);
+	for (NSString *name in @[[NSString stringWithFormat:@"%@_%@.UTF-8", language.languageCode, country],
+		[NSString stringWithFormat:@"%@_%@.UTF-8", language.languageCode, language.countryCode ?: @"US"],
+		@"en_US.UTF-8"]) {
+		locale_t found = newlocale(LC_ALL_MASK, name.UTF8String, NULL);
+
+		if (found != NULL) {
+			freelocale(found);
+			setenv("LANG", name.UTF8String, 1);
+			return;
+		}
+	}
+	setenv("LC_CTYPE", "UTF-8", 1);
+}
 
 /* iOS empties Library/Caches when it needs room: only the cache goes there.
  * Application Support is kept, also over an update, and is in backups. */
@@ -35,6 +65,7 @@ li_program_set_directories(void)
 	setenv("XDG_RUNTIME_DIR", NSTemporaryDirectory().fileSystemRepresentation, 1);
 	setenv("XDG_DATA_DIRS", [assets stringByAppendingPathComponent:@"share"].fileSystemRepresentation, 1);
 	setenv("SSL_CERT_FILE", [NSBundle.mainBundle pathForResource:@"cacert" ofType:@"pem"].fileSystemRepresentation ?: "", 1);
+	set_language();
 	chdir(data.fileSystemRepresentation);
 	return data;
 }

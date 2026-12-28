@@ -33,7 +33,7 @@
 
 #include "gdk/ios/gdkiosroot-private.h"
 
-#import <Foundation/Foundation.h>
+#import <UIKit/UIKit.h>
 
 /* iOS applications live inside a read-only .app bundle, and the compiled-in
  * installation prefix does not exist on the device. Resolve GTK's data,
@@ -237,4 +237,90 @@ gtk_ios_window_drawn (GtkWidget     *widget,
   middle = gdk_surface_get_width (surface) / 2;
   _gdk_ios_root_set_edge_colors (get_color (root, middle, 0),
                                  get_color (root, middle, gdk_surface_get_height (surface) - 1));
+}
+
+GtkTextDirection
+gtk_ios_get_locale_direction (void)
+{
+  NSString *language = NSLocale.preferredLanguages.firstObject;
+
+  if (language != nil &&
+      [NSLocale characterDirectionForLanguage:language] == NSLocaleLanguageDirectionRightToLeft)
+    return GTK_TEXT_DIR_RTL;
+
+  return GTK_TEXT_DIR_LTR;
+}
+
+@interface GtkIOSPreview : NSObject <UIDocumentInteractionControllerDelegate>
+@end
+
+@implementation GtkIOSPreview
+- (UIViewController *)documentInteractionControllerViewControllerForPreview:(UIDocumentInteractionController *)controller
+{
+  UIView *root = (__bridge UIView *) _gdk_ios_root_get_root_view ();
+  UIViewController *parent = root.window.rootViewController;
+
+  while (parent.presentedViewController != nil && !parent.presentedViewController.isBeingDismissed)
+    parent = parent.presentedViewController;
+
+  return parent;
+}
+@end
+
+/* No other app can read a file of this one: iOS shows it here, with a button
+ * to share it, or only offers to share what it cannot show. */
+static gboolean
+show_file (NSURL *url)
+{
+  static UIDocumentInteractionController *controller;
+  static GtkIOSPreview *delegate;
+  UIView *root = (__bridge UIView *) _gdk_ios_root_get_root_view ();
+
+  if (![NSFileManager.defaultManager isReadableFileAtPath:url.path])
+    return FALSE;
+
+  if (delegate == nil)
+    delegate = [GtkIOSPreview new];
+  controller = [UIDocumentInteractionController interactionControllerWithURL:url];
+  controller.delegate = delegate;
+
+  return [controller presentPreviewAnimated:YES] ||
+         [controller presentOptionsMenuFromRect:CGRectMake (CGRectGetMidX (root.bounds), CGRectGetMaxY (root.bounds) - 1, 1, 1)
+                                         inView:root
+                                       animated:YES];
+}
+
+/* Takes TASK */
+void
+gtk_ios_show_uri (const char *uri,
+                  GTask      *task)
+{
+  NSURL *url = [NSURL URLWithString:@(uri)];
+
+  if (url.isFileURL)
+    {
+      if (show_file (url))
+        g_task_return_boolean (task, TRUE);
+      else
+        g_task_return_new_error (task, G_IO_ERROR, G_IO_ERROR_FAILED, "iOS cannot show %s", uri);
+      g_object_unref (task);
+      return;
+    }
+
+  if (url == nil)
+    {
+      g_task_return_new_error (task, G_IO_ERROR, G_IO_ERROR_INVALID_ARGUMENT, "%s is not an address", uri);
+      g_object_unref (task);
+      return;
+    }
+
+  [UIApplication.sharedApplication openURL:url
+                                   options:@{}
+                         completionHandler:^(BOOL opened) {
+    if (opened)
+      g_task_return_boolean (task, TRUE);
+    else
+      g_task_return_new_error (task, G_IO_ERROR, G_IO_ERROR_NOT_SUPPORTED, "No app opens %s", url.absoluteString.UTF8String);
+    g_object_unref (task);
+  }];
 }

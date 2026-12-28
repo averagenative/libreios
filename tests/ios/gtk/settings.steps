@@ -1,0 +1,16 @@
+# examples/gtk-demo on an iPhone 16 Pro: it follows the settings of iOS
+app org.libreios.gtkdemo
+state-file Library/Application Support/data/share/state.ini
+appearance light
+launch
+expect state.window = shown
+expect state.scheme = light
+expect state.text-percent = 100
+expect state.direction = ltr
+screenshot light
+appearance dark
+expect state.scheme = dark
+wait 1
+screenshot dark
+appearance light
+expect state.scheme = light

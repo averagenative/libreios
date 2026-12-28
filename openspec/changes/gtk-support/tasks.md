@@ -48,7 +48,7 @@ version. "Sim" is the simulator; "phone" is a real iPhone.
 
 - [ ] 6.1 Background: stop drawing, set `suspended`, give the program time to save; check on the phone, also with a locked screen
 - [ ] 6.2 End and failed start; check `g_application_quit()` and a `main()` that returns 1
-- [ ] 6.3 Dark mode, reduced motion and language direction; check each change while the demo runs
+- [x] 6.3 Dark mode, reduced motion and language direction; check each change while the demo runs
 - [ ] 6.4 Lock the direction in `libreios.yaml`; check with a case in `make test` and in the sim
 
 ## 7. The iPhone's services, and libadwaita
@@ -57,7 +57,7 @@ version. "Sim" is the simulator; "phone" is a real iPhone.
 - [ ] 7.2 Clipboard for text, images and files, read only on paste; check copy and paste with Notes, and that a start shows no paste message
 - [x] 7.3 File dialogs: open, several, save, folder, cancel; check with the Files app
 - [x] 7.4 Photo picker; check that no permission question appears
-- [ ] 7.5 Links; check a web link, a mail link and an unknown kind
+- [x] 7.5 Links; check a web link, a mail link and an unknown kind
 - [ ] 7.6 Local notifications with actions; check allow, refuse and tap on the phone
 - [ ] 7.7 TLS with `libreios-tls`; check a good and a wrong certificate
 
@@ -73,7 +73,7 @@ version. "Sim" is the simulator; "phone" is a real iPhone.
 - [ ] 9.1 Build accesskit-c with iOS adapters, and move GTK's AccessKit code to that release; check that the demo builds with and without it
 - [ ] 9.2 Connect the adapter to the window; check names, roles, values and order in the accessibility tree with XCUITest, and change the older tests to find controls by name
 - [ ] 9.3 Text entry, switches and lists; check by hand with VoiceOver on the phone
-- [ ] 9.4 Follow the iPhone's text size; check at the largest standard size
+- [x] 9.4 Follow the iPhone's text size; check at the largest standard size
 - [ ] 9.5 Measure the start with VoiceOver off; check that it is at most 5% slower
 
 ## 10. Video, sound, drag and drop

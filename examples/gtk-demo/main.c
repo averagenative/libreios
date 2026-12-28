@@ -257,6 +257,66 @@ on_dialog(
 	g_object_unref(dialog);
 }
 
+static void
+on_launched(
+	GObject		*source,
+	GAsyncResult	*result,
+	gpointer	 user_data
+)
+{
+	GError *error = NULL;
+
+	if (gtk_uri_launcher_launch_finish(GTK_URI_LAUNCHER(source), result, &error))
+		note(user_data, "opened");
+	else
+		note(user_data, error->message);
+	g_clear_error(&error);
+}
+
+static void
+on_link(
+	GSimpleAction	*action,
+	GVariant	*parameter,
+	gpointer	 user_data
+)
+{
+	static const gchar *const names[][2] = {
+		{ "web", "https://www.gtk.org/" },
+		{ "unknown", "no-such-app:something" }
+	};
+	guint i;
+
+	(void)action;
+	(void)parameter;
+	for (i = 0; i < G_N_ELEMENTS(names); i++) {
+		GtkUriLauncher *launcher = gtk_uri_launcher_new(names[i][1]);
+
+		gtk_uri_launcher_launch(launcher, gtk_application_get_active_window(user_data), NULL, on_launched, (gpointer)names[i][0]);
+		g_object_unref(launcher);
+	}
+}
+
+/* What the person set on the phone */
+static void
+on_setting(
+	GtkSettings	*settings,
+	GParamSpec	*pspec,
+	gpointer	 user_data
+)
+{
+	gint scheme, contrast, motion, dpi;
+
+	(void)pspec;
+	(void)user_data;
+	g_object_get(settings, "gtk-interface-color-scheme", &scheme, "gtk-interface-contrast", &contrast,
+		"gtk-interface-reduced-motion", &motion, "gtk-xft-dpi", &dpi, NULL);
+	g_key_file_set_string(state, "demo", "scheme", scheme == GTK_INTERFACE_COLOR_SCHEME_DARK ? "dark" : "light");
+	g_key_file_set_boolean(state, "demo", "more-contrast", contrast == GTK_INTERFACE_CONTRAST_MORE);
+	g_key_file_set_boolean(state, "demo", "less-motion", motion == GTK_REDUCED_MOTION_REDUCE);
+	g_key_file_set_integer(state, "demo", "text-percent", (gint)(dpi / 1024.0 / 96 * 100 + 0.5));
+	save_state();
+}
+
 /* What came back from a file dialog: the names, and the start of the first */
 static void
 note_files(
@@ -512,6 +572,7 @@ on_activate(
 	g_menu_append(menu, "Save", "app.save");
 	g_menu_append(menu, "Photo", "app.photo");
 	g_menu_append(menu, "Folder", "app.folder");
+	g_menu_append(menu, "Links", "app.link");
 	gtk_menu_button_set_icon_name(GTK_MENU_BUTTON(menu_button), "open-menu-symbolic");
 	gtk_menu_button_set_menu_model(GTK_MENU_BUTTON(menu_button), G_MENU_MODEL(menu));
 	g_object_unref(menu);
@@ -555,6 +616,10 @@ on_activate(
 	gtk_window_set_titlebar(GTK_WINDOW(window), header);
 	gtk_window_set_child(GTK_WINDOW(window), box);
 	gtk_window_present(GTK_WINDOW(window));
+	g_signal_connect(gtk_settings_get_default(), "notify", G_CALLBACK(on_setting), NULL);
+	on_setting(gtk_settings_get_default(), NULL, NULL);
+	note("language", pango_language_to_string(gtk_get_default_language()));
+	note("direction", gtk_widget_get_default_direction() == GTK_TEXT_DIR_RTL ? "rtl" : "ltr");
 	note("window", "shown");
 	/* opens the form at its last field, to look at the cursor blinking */
 	if (g_getenv("GTK_DEMO_FORM") != NULL)
@@ -575,6 +640,7 @@ main(
 		{ "save", on_file_action, NULL, NULL, NULL, { 0 } },
 		{ "photo", on_file_action, NULL, NULL, NULL, { 0 } },
 		{ "folder", on_file_action, NULL, NULL, NULL, { 0 } },
+		{ "link", on_link, NULL, NULL, NULL, { 0 } },
 		{ "form", on_form, NULL, NULL, NULL, { 0 } },
 		{ "quit", on_quit, NULL, NULL, NULL, { 0 } }
 	};

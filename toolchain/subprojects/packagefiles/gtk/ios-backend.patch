@@ -674,6 +674,32 @@
    install: false,
 +  build_by_default: not os_ios,
  )
+--- a/gtk/deprecated/gtkshow.c
++++ b/gtk/deprecated/gtkshow.c
+@@ -23,6 +23,7 @@
+ #include <gdk/gdk.h>
+ 
+ #include "gtkshow.h"
++#include "gtkprivate.h"
+ #include "gtkwindowprivate.h"
+ #include "gtkalertdialog.h"
+ #include <glib/gi18n-lib.h>
+@@ -221,6 +222,15 @@
+   else
+     g_task_return_error (task, err);
+   g_object_unref (task);
++#elif defined (GDK_WINDOWING_IOS)
++  GTask *task;
++
++  g_return_if_fail (parent == NULL || GTK_IS_WINDOW (parent));
++  g_return_if_fail (uri != NULL);
++
++  task = g_task_new (parent, cancellable, callback, user_data);
++  g_task_set_source_tag (task, gtk_show_uri_full);
++  gtk_ios_show_uri (uri, task);
+ #else
+   GtkShowUriData *data;
+   GdkAppLaunchContext *context;
 --- a/gtk/gtkcolorpicker.c
 +++ b/gtk/gtkcolorpicker.c
 @@ -22,7 +22,7 @@
@@ -785,6 +811,19 @@
  #endif
  #ifdef GDK_WINDOWING_ANDROID
    g_type_ensure (gtk_im_context_android_get_type ());
+--- a/gtk/gtkmain.c
++++ b/gtk/gtkmain.c
+@@ -735,6 +735,10 @@
+ GtkTextDirection
+ gtk_get_locale_direction (void)
+ {
++#ifdef GDK_WINDOWING_IOS
++  return gtk_ios_get_locale_direction ();
++#endif
++
+   PangoLanguage *language;
+   const PangoScript *scripts;
+   int n_scripts;
 --- a/gtk/gtknative.c
 +++ b/gtk/gtknative.c
 @@ -28,6 +28,7 @@
@@ -818,13 +857,15 @@
  _gtk_get_datadir (void)
 --- a/gtk/gtkprivate.h
 +++ b/gtk/gtkprivate.h
-@@ -163,5 +163,10 @@
+@@ -163,5 +163,12 @@
  
  #endif /* G_OS_WIN32 */
  
 +#ifdef GDK_WINDOWING_IOS
 +gboolean gtk_ios_window_is_main (GtkWindow *window);
 +void gtk_ios_window_drawn (GtkWidget *widget, GskRenderNode *root);
++GtkTextDirection gtk_ios_get_locale_direction (void);
++void gtk_ios_show_uri (const char *uri, GTask *task);
 +#endif
 +
  G_END_DECLS

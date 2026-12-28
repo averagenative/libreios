@@ -32,6 +32,7 @@
 #include "gdkiosdevice-private.h"
 #include "gdkiosdisplay-private.h"
 #include "gdkiosroot-private.h"
+#include "gdkiossettings-private.h"
 #include "gdkioskeymap-private.h"
 #include "gdkiossurface-private.h"
 #ifdef GDK_RENDERING_VULKAN
@@ -199,7 +200,7 @@ gdk_ios_display_get_setting (GdkDisplay *display,
       return TRUE;
     }
 
-  return FALSE;
+  return _gdk_ios_settings_get (name, value);
 }
 
 void
@@ -421,6 +422,7 @@ _gdk_ios_display_open (const char *display_name)
 
   GDK_DISPLAY (self)->clipboard = _gdk_ios_clipboard_new (GDK_DISPLAY (self));
   watch_app_state (self);
+  _gdk_ios_settings_watch (GDK_DISPLAY (self));
 
   g_signal_emit_by_name (self, "opened");
 

@@ -90,6 +90,7 @@ web:
   `libreios_tls_init()` from `<libreios-tls.h>` first in `main()`.
 - When the program prints its address, with a login token for example, set
   `web.open: printed`. The shell opens that address and keeps it out of the log.
+- Before a program uses Face ID, say what for in `app.face_id`, one sentence.
 - iOS stops an app in the background, and its program with it.
 
 ## Licence

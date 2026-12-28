@@ -70,12 +70,15 @@ static void
 test_plists(void)
 {
 	LiConfig *local = load(LOCAL, NULL);
+	LiConfig *face = load("app: {name: F, id: org.x.f, version: 1.0.0, face_id: 'Open <it>'}\n"
+		"mode: server\n", NULL);
 	LiConfig *server = load(APP "mode: server\nserver: {address: 'https://x.org'}\n", NULL);
 	gchar *text = li_info_plist(local, "iphonesimulator-x86_64");
 
 	g_assert_nonnull(strstr(text, "A &amp; B"));
 	g_assert_nonnull(strstr(text, "NSAllowsLocalNetworking"));
 	g_assert_nonnull(strstr(text, "iPhoneSimulator"));
+	g_assert_null(strstr(text, "NSFaceIDUsageDescription"));
 	g_free(text);
 	text = li_settings_plist(local);
 	g_assert_nonnull(strstr(text, "<string>&lt;x&gt;</string>"));
@@ -88,6 +91,10 @@ test_plists(void)
 	g_assert_nonnull(strstr(text, "https://x.org"));
 	g_assert_null(strstr(text, "port"));
 	g_free(text);
+	text = li_info_plist(face, "iphoneos-arm64");
+	g_assert_nonnull(strstr(text, "<key>NSFaceIDUsageDescription</key><string>Open &lt;it&gt;</string>"));
+	g_free(text);
+	li_config_free(face);
 	li_config_free(server);
 	li_config_free(local);
 }

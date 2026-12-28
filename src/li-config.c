@@ -26,6 +26,7 @@ static const Field fields[] = {
 	{ "app.version", G_STRUCT_OFFSET(LiConfig, version), FALSE, FALSE },
 	{ "app.icon", G_STRUCT_OFFSET(LiConfig, icon), FALSE, TRUE },
 	{ "app.background", G_STRUCT_OFFSET(LiConfig, background), FALSE, FALSE },
+	{ "app.face_id", G_STRUCT_OFFSET(LiConfig, face_id), FALSE, FALSE },
 	{ "build.system", G_STRUCT_OFFSET(LiConfig, system), FALSE, FALSE },
 	{ "build.target", G_STRUCT_OFFSET(LiConfig, target), FALSE, FALSE },
 	{ "build.options", G_STRUCT_OFFSET(LiConfig, options), TRUE, FALSE },
@@ -311,6 +312,7 @@ li_config_free(LiConfig *config)
 	g_free(config->address);
 	g_free(config->prompt);
 	g_free(config->background);
+	g_free(config->face_id);
 	g_free(config->identity);
 	g_free(config->profile);
 	g_free(config);

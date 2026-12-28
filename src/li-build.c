@@ -163,6 +163,9 @@ li_info_plist(
 		"<string>UIInterfaceOrientationPortraitUpsideDown</string>"
 		"<string>UIInterfaceOrientationLandscapeLeft</string>"
 		"<string>UIInterfaceOrientationLandscapeRight</string></array>\n");
+	/* iOS ends a program that asks for Face ID without it */
+	if (config->face_id != NULL)
+		plist_string(text, "NSFaceIDUsageDescription", config->face_id);
 	/* plain http only to this device, and only when the program is in the app */
 	if (config->mode == LI_MODE_LOCAL)
 		g_string_append(text, "\t<key>NSAppTransportSecurity</key><dict>"
@@ -534,6 +537,24 @@ sign(
 	return ok;
 }
 
+/* The simulator reads an app's rights from this section, not from its
+ * signature; without a name in them the Keychain refuses the app. */
+static gboolean
+write_simulator_rights(
+	const LiConfig	*config,
+	const LiPaths	*paths,
+	GError		**error
+)
+{
+	GString *text = plist_new();
+	gchar *id = g_strconcat("SIMULATOR.", config->id, NULL);
+
+	plist_string(text, "application-identifier", id);
+	g_string_append_printf(text, "\t<key>keychain-access-groups</key><array><string>%s</string></array>\n", id);
+	g_free(id);
+	return write_file(paths->work, "simulator.plist", plist_end(text), error);
+}
+
 /* Returns: (nullable): the path of the .app; free it with g_free() */
 gchar *
 li_build(
@@ -547,6 +568,7 @@ li_build(
 	gchar *executable;
 	gchar *source;
 	gchar *assets;
+	gchar *rights;
 	gboolean ok;
 	guint i;
 
@@ -558,6 +580,7 @@ li_build(
 	executable = g_build_filename(app, "App", NULL);
 	source = g_build_filename(paths->shell, "ios", "shell.m", NULL);
 	assets = g_build_filename(app, "assets", NULL);
+	rights = g_strdup_printf("-Wl,-sectcreate,__TEXT,__entitlements,%s/simulator.plist", paths->work);
 
 	/* the .app is made again each time: no file of an older build stays */
 	g_mkdir_with_parents(paths->work, 0755);
@@ -573,9 +596,11 @@ li_build(
 	}
 	ok = ok && write_file(app, "Info.plist", li_info_plist(config, target->target), error) &&
 		write_file(app, "libreios.plist", li_settings_plist(config), error) &&
+		write_simulator_rights(config, paths, error) &&
 		li_run(NULL, NULL, error, "/usr/bin/xcrun", "--sdk", target->sdk, "clang", "-target", target->triple,
 			"-O2", "-fobjc-arc", source, "-framework", "UIKit", "-framework", "WebKit", "-framework",
-			"Foundation", "-framework", "CoreGraphics", "-o", executable, NULL);
+			"Foundation", "-framework", "CoreGraphics", "-o", executable,
+			g_str_equal(target->sdk, "iphonesimulator") ? rights : NULL, NULL);
 	if (ok && config->assets->len > 0)
 		g_mkdir_with_parents(assets, 0755);
 	for (i = 0; ok && i < config->assets->len; i++)
@@ -583,6 +608,7 @@ li_build(
 	if (ok && config->icon != NULL)
 		ok = add_icon(config, paths, target, app, error);
 	ok = ok && sign(config, paths, target, app, error);
+	g_free(rights);
 	g_free(assets);
 	g_free(source);
 	g_free(executable);

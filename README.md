@@ -3,8 +3,8 @@
 LibreiOS makes an iOS app from a C program on GLib and GObject.
 
 It is an early version, and there is no release. Web apps run in the iOS
-simulator and on an iPhone. GTK apps are new: they run in the simulator, and
-none has been tested on an iPhone yet.
+simulator and on an iPhone. GTK apps are new: they are tested in the simulator,
+and the demo starts on an iPhone.
 
 ## Credit
 
@@ -126,7 +126,7 @@ What works, tested in the simulator:
 
 What does not, or is not tested yet:
 
-- a real iPhone, and iPad windows
+- touch and typing on a real iPhone, and iPad windows
 - Chinese typing, dictation, copy and paste, a hardware keyboard
 - drawing with the GPU: GTK draws with Cairo for now
 - VoiceOver, file and photo pickers, video and sound, notifications, libadwaita

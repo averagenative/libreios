@@ -201,8 +201,7 @@ touch and keyboard. Web apps do not link GTK, so to undo it is to revert.
 
 ## Results: one main thread
 
-Kept, on the condition that `tests/loop` also passes on an iPhone. Measured in
-the iOS 18.3 simulator, on a busy Mac:
+Kept. Measured in the iOS 18.3 simulator, on a busy Mac:
 
 | Test | Result |
 |---|---|
@@ -221,4 +220,17 @@ the iOS 18.3 simulator, on a busy Mac:
 - Apple does not promise that the outermost run loop can be replaced. So run
   `tests/loop` on each new iOS.
 
-Not tested: an iPhone, 10 minutes of idling, the app switcher, iOS 26.
+On an iPhone 16 Pro Max, with no failure (`basic` was cut off after 24 s, just
+before its last line):
+
+| Test | Result |
+|---|---|
+| Idle for 40 s | 0.0039% of a core, 7 wake-ups |
+| From a ready socket to its callback | median 0.10 ms, longest 0.24 ms |
+| A system sheet | longest gap of a 10 ms timer 12 ms |
+| Rotation | longest gap 25 ms |
+
+`examples/gtk-demo` starts there and shows its window.
+
+Not tested: 10 minutes of idling, the app switcher, and background and
+scrolling on the phone.

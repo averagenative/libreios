@@ -661,6 +661,68 @@ on_clipboard(
 	note("page", "clipboard");
 }
 
+/* "one" has two buttons; what the person touches is noted */
+static void
+on_notify(
+	GSimpleAction	*action,
+	GVariant	*parameter,
+	gpointer	 app
+)
+{
+	GNotification *notification = g_notification_new("A message");
+
+	(void)action;
+	(void)parameter;
+	g_notification_set_body(notification, "Touch it to open the demo");
+	g_notification_set_default_action_and_target(notification, "app.touched", "s", "default");
+	g_notification_add_button_with_target(notification, "Answer", "app.touched", "s", "answer");
+	g_notification_add_button_with_target(notification, "Later", "app.touched", "s", "later");
+	g_application_send_notification(app, "one", notification);
+	g_object_unref(notification);
+	note("notification", "sent");
+}
+
+static void
+on_touched(
+	GSimpleAction	*action,
+	GVariant	*parameter,
+	gpointer	 user_data
+)
+{
+	(void)action;
+	(void)user_data;
+	note("touched", g_variant_get_string(parameter, NULL));
+}
+
+static void
+on_withdraw(
+	GSimpleAction	*action,
+	GVariant	*parameter,
+	gpointer	 app
+)
+{
+	(void)action;
+	(void)parameter;
+	g_application_withdraw_notification(app, "one");
+	note("notification", "withdrawn");
+}
+
+static void
+on_secure(
+	GObject		*source,
+	GAsyncResult	*result,
+	gpointer	 user_data
+)
+{
+	GError *error = NULL;
+	GSocketConnection *connection = g_socket_client_connect_to_host_finish(G_SOCKET_CLIENT(source), result, &error);
+
+	(void)user_data;
+	note("tls", connection != NULL ? "yes" : error->message);
+	g_clear_error(&error);
+	g_clear_object(&connection);
+}
+
 static void
 on_quit(
 	GSimpleAction	*action,
@@ -717,6 +779,8 @@ on_activate(
 	g_menu_append(menu, "Folder", "app.folder");
 	g_menu_append(menu, "Links", "app.link");
 	g_menu_append(menu, "Clipboard", "app.clipboard");
+	g_menu_append(menu, "Notify", "app.notify");
+	g_menu_append(menu, "Withdraw", "app.withdraw");
 	gtk_menu_button_set_icon_name(GTK_MENU_BUTTON(menu_button), "open-menu-symbolic");
 	gtk_menu_button_set_menu_model(GTK_MENU_BUTTON(menu_button), G_MENU_MODEL(menu));
 	g_object_unref(menu);
@@ -768,6 +832,17 @@ on_activate(
 	/* opens the form at its last field, to look at the cursor blinking */
 	if (g_getenv("GTK_DEMO_FORM") != NULL)
 		g_action_group_activate_action(G_ACTION_GROUP(app), "form", NULL);
+	/* an action by name, for what is not tested by touch */
+	if (g_getenv("GTK_DEMO_ACTION") != NULL)
+		g_action_group_activate_action(G_ACTION_GROUP(app), g_getenv("GTK_DEMO_ACTION"), NULL);
+	/* a secure connection to HOST:PORT */
+	if (g_getenv("GTK_DEMO_TLS") != NULL) {
+		GSocketClient *client = g_socket_client_new();
+
+		g_socket_client_set_tls(client, TRUE);
+		g_socket_client_connect_to_host_async(client, g_getenv("GTK_DEMO_TLS"), 443, NULL, on_secure, NULL);
+		g_object_unref(client);
+	}
 	if (g_getenv("GTK_DEMO_SCROLL") != NULL)
 		g_timeout_add_seconds(2, start_scroll, scrolled);
 }
@@ -786,6 +861,9 @@ main(
 		{ "folder", on_file_action, NULL, NULL, NULL, { 0 } },
 		{ "link", on_link, NULL, NULL, NULL, { 0 } },
 		{ "clipboard", on_clipboard, NULL, NULL, NULL, { 0 } },
+		{ "notify", on_notify, NULL, NULL, NULL, { 0 } },
+		{ "touched", on_touched, "s", NULL, NULL, { 0 } },
+		{ "withdraw", on_withdraw, NULL, NULL, NULL, { 0 } },
 		{ "form", on_form, NULL, NULL, NULL, { 0 } },
 		{ "quit", on_quit, NULL, NULL, NULL, { 0 } }
 	};

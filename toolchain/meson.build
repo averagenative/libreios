@@ -56,6 +56,8 @@ if meson.is_cross_build()
     description: 'TLS for GIO in an iOS app',
     version: meson.project_version(),
     subdirs: 'libreios',
+    # also for a program that does not call it: the shell of GTK apps does
+    libraries: ['-Wl,-u,_g_io_openssl_load'],
     requires: ['gioopenssl'],
   )
 endif

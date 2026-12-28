@@ -59,7 +59,7 @@ version. "Sim" is the simulator; "phone" is a real iPhone.
 - [x] 7.4 Photo picker; check that no permission question appears
 - [x] 7.5 Links; check a web link, a mail link and an unknown kind
 - [ ] 7.6 Local notifications with actions; check allow, refuse and tap on the phone
-- [ ] 7.7 TLS with `libreios-tls`; check a good and a wrong certificate
+- [x] 7.7 TLS with `libreios-tls`; check a good and a wrong certificate
 
 ## 8. GPU drawing
 

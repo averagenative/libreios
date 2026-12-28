@@ -1,0 +1,20 @@
+# examples/gtk-demo on an iPhone 16 Pro: the program runs on when the person
+# refuses notifications. The app must be freshly installed.
+app org.libreios.gtkdemo
+state-file Library/Application Support/data/share/state.ini
+launch
+expect state.window = shown
+wait 3
+tap 378 85
+wait 1
+tap 353 397
+expect state.notification = sent
+answer Don’t Allow
+wait 2
+tap 200 167
+expect state.clicks = 1
+tap 378 85
+wait 1
+tap 353 397
+wait 2
+screenshot nothing

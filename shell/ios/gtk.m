@@ -14,8 +14,11 @@
  */
 
 #import "loop.h"
+#import "notify.h"
 #import "program.h"
 
+#include <dlfcn.h>
+#include <gio/gio.h>
 #include <signal.h>
 #include <stdlib.h>
 
@@ -49,6 +52,27 @@
 	return NO;
 }
 
+/* libreios_tls_init(), for a program that is linked with it */
+- (void)startTLS:(void *)library
+{
+	void (*load)(GIOModule *) = (void (*)(GIOModule *))dlsym(library, "g_io_openssl_load");
+	__typeof__(g_tls_file_database_new) *open_database = dlsym(library, "g_tls_file_database_new");
+	__typeof__(g_tls_backend_get_default) *get_backend = dlsym(library, "g_tls_backend_get_default");
+	__typeof__(g_tls_backend_set_default_database) *set_database =
+		dlsym(library, "g_tls_backend_set_default_database");
+	GTlsDatabase *database;
+
+	if (load == NULL || open_database == NULL || get_backend == NULL || set_database == NULL)
+		return;
+	load(NULL);
+	/* without the certificates no connection is made; none is unverified */
+	database = open_database(getenv("SSL_CERT_FILE"), NULL);
+	if (database == NULL)
+		NSLog(@"libreios: cannot read the certificates");
+	else
+		set_database(get_backend(), database);
+}
+
 - (void)runProgram:(NSString *)name
 {
 	void *library;
@@ -68,6 +92,8 @@
 		[self showProblem:@"The app could not start."];
 		return;
 	}
+	li_notify_set_library(library);
+	[self startTLS:library];
 	argv[0] = strdup(name.UTF8String);
 	status = function(1, argv);
 	seen = [self programHasWindow];
@@ -85,6 +111,7 @@
 		[self runProgram:settings[@"program"]];
 	}];
 
+	li_notify_install();
 	self.window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
 	self.window.rootViewController = [UIViewController new];
 	self.window.rootViewController.view.backgroundColor = li_color_from_hex(settings[@"background"]);

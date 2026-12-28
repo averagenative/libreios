@@ -326,7 +326,7 @@ compare(
 		self.running = NO;
 		self.app = [[XCUIApplication alloc] initWithBundleIdentifier:rest];
 		self.container = setting([@"UI_DATA_" stringByAppendingString:rest]);
-		XCTAssert(self.container.length > 0, @"the app is not installed");
+		XCTAssert(self.container.length > 0 || [rest isEqualToString:@"com.apple.springboard"], @"the app is not installed");
 	} else if ([verb isEqualToString:@"state-file"]) {
 		self.stateFile = rest;
 	} else if ([verb isEqualToString:@"launch"]) {

@@ -322,3 +322,20 @@ half a millisecond is left for the jitter of the clock.
   program gets an error.
 - Files on the clipboard are copied into the app's temporary directory. They
   were tried with the Files app, both ways, not yet on a phone.
+
+## Results: notifications and TLS
+
+All in the simulator; the phone is still to do.
+
+- GLib gets a notification backend for iOS, in `packagefiles/glib/ios.patch`.
+  The shell takes the touches, because iOS reports the one that started the app
+  before `main()` has run. It waits up to 60 seconds for the application.
+- Tested: allowed, refused, a touch on the banner, a button, and a touch that
+  starts the ended app (sent with `simctl push`).
+- A button always opens the app: GTK draws with the GPU, and iOS allows that
+  only in front.
+- iOS asks for the permission once. Refused, the program runs on and the log
+  has a line for each notification.
+- The shell of a GTK app registers the TLS backend when the program is linked
+  with `libreios-tls`. A public server was accepted, and a server with its own
+  certificate refused ("Unacceptable TLS certificate").

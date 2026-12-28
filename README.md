@@ -132,6 +132,10 @@ What works, tested in the simulator:
 - links, and `GtkFileLauncher`, which shows the file with a button to share it
 - selecting with two taps or by holding, and cut, copy and paste, also of
   pictures and files, to and from other apps
+- `GNotification`, with its buttons; a touch also starts an app that has ended.
+  iOS asks for the permission at the first one
+- TLS in GIO: add `dependency('libreios-tls', required: false)` to the program's
+  Meson build; its C code stays as it is
 - turning the phone, the safe area, going to the background and back
 - Arabic, Chinese and emoji, in the fonts of iOS
 - libadwaita 1.10, with the look of the phone (dark, more contrast), and its
@@ -147,7 +151,8 @@ What does not, or is not tested yet:
 - selecting, copying and pasting on a real iPhone, and iPad windows
 - Chinese typing, dictation, a hardware keyboard
 - the pickers with iCloud Drive or on a real iPhone
-- VoiceOver, video and sound, notifications
+- notifications on a real iPhone, and push messages
+- VoiceOver, video and sound
 
 iOS asks before the app gets what another app copied.
 

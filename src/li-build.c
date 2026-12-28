@@ -637,6 +637,9 @@ compile_shell(
 		g_ptr_array_add(argv, g_build_filename(prefix, "lib", "glib-2.0", "include", NULL));
 		g_ptr_array_add(argv, g_build_filename(dir, "gtk.m", NULL));
 		g_ptr_array_add(argv, g_build_filename(dir, "loop.m", NULL));
+		g_ptr_array_add(argv, g_build_filename(dir, "notify.m", NULL));
+		g_ptr_array_add(argv, g_strdup("-framework"));
+		g_ptr_array_add(argv, g_strdup("UserNotifications"));
 	} else {
 		g_ptr_array_add(argv, g_strdup("-fobjc-arc"));
 		g_ptr_array_add(argv, g_strdup("-framework"));

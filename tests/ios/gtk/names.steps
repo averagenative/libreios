@@ -5,6 +5,8 @@ state-file Library/Application Support/data/share/state.ini
 launch
 expect state.window = shown
 wait 1
+# from the title down, as they are on the screen
+order GTK demo, Menu, Click me, Type here, Row 1, Row 2
 touch Click me
 expect state.clicks = 1
 # a button is named by its text, also when that changes

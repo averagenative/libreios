@@ -440,7 +440,52 @@
                accesskit_node_set_character_positions (node, char_count, &coord);
                accesskit_node_set_character_widths (node, char_count, &coord);
  
-@@ -1531,7 +1619,13 @@
+@@ -1499,6 +1587,44 @@
+   return TRUE;
+ }
+ 
++#ifdef GDK_WINDOWING_IOS
++typedef struct {
++  guint32 id;
++  gboolean placed;
++  int top, bottom;
++} OrderedChild;
++
++/* VoiceOver reads the children in their order, but a window has its title bar
++ * after its content, as others have what they draw above. So a child comes
++ * before all that is entirely below it; where two are beside or over each
++ * other, their own order stays. */
++static void
++add_in_order (GArray        *order,
++              GtkAccessible *child,
++              guint32        id)
++{
++  OrderedChild item = { id, FALSE, 0, 0 };
++  int x, y, width, height;
++  guint i = order->len;
++
++  if (gtk_accessible_get_bounds (child, &x, &y, &width, &height) && width > 0 && height > 0)
++    {
++      item.placed = TRUE;
++      item.top = y;
++      item.bottom = y + height;
++      while (i > 0)
++        {
++          OrderedChild *before = &g_array_index (order, OrderedChild, i - 1);
++
++          if (!before->placed || before->top < item.bottom)
++            break;
++          i--;
++        }
++    }
++  g_array_insert_val (order, i, item);
++}
++#endif
++
+ void
+ gtk_accesskit_context_add_to_update (GtkAccessKitContext   *self,
+                                      accesskit_tree_update *update)
+@@ -1531,7 +1657,13 @@
     * to stay valid as long as the widget's set of enabled actions doesn't
     * change between the two calls.
     */
@@ -454,7 +499,7 @@
      {
        GtkWidget *widget = GTK_WIDGET (accessible);
        GtkWidget *parent = gtk_widget_get_parent (widget);
-@@ -1571,6 +1665,18 @@
+@@ -1571,6 +1703,19 @@
  
    set_bounds (accessible, node);
  
@@ -465,6 +510,7 @@
 +  accesskit_node *far_nodes[2] = { NULL, NULL };
 +  graphene_rect_t near;
 +  gboolean clipped = get_visible_part (accessible, &near), passed = FALSE;
++  GArray *order = g_array_new (FALSE, FALSE, sizeof (OrderedChild));
 +
 +  if (clipped)
 +    graphene_rect_inset (&near, -near.size.width, -near.size.height);
@@ -473,7 +519,7 @@
    while (child)
      {
        GtkATContext *child_ctx = gtk_accessible_get_at_context (child);
-@@ -1578,12 +1684,42 @@
+@@ -1578,12 +1723,48 @@
        GtkAccessible *next = gtk_accessible_get_next_accessible_sibling (child);
  
        g_assert (gtk_at_context_is_realized (child_ctx));
@@ -497,7 +543,10 @@
 +      else
 +        {
 +          passed = TRUE;
-+          accesskit_node_push_child (node, child_accesskit_ctx->id);
++          if (clipped)
++            accesskit_node_push_child (node, child_accesskit_ctx->id);
++          else
++            add_in_order (order, child, child_accesskit_ctx->id);
 +        }
 +#else
        accesskit_node_push_child (node, child_accesskit_ctx->id);
@@ -508,6 +557,9 @@
      }
  
 +#ifdef GDK_WINDOWING_IOS
++  for (guint i = 0; i < order->len; i++)
++    accesskit_node_push_child (node, g_array_index (order, OrderedChild, i).id);
++  g_array_unref (order);
 +  for (int i = 0; i < 2; i++)
 +    if (far_nodes[i] != NULL)
 +      accesskit_tree_update_push_node (update, self->far_ids[i], far_nodes[i]);
@@ -516,7 +568,7 @@
    set_flag_from_state (ctx, GTK_ACCESSIBLE_STATE_BUSY,
                         accesskit_node_set_busy, node);
    set_flag_from_state (ctx, GTK_ACCESSIBLE_STATE_DISABLED,
-@@ -1792,30 +1928,61 @@
+@@ -1792,30 +1973,61 @@
        if (GTK_IS_WIDGET (accessible))
          {
            tooltip_text = gtk_widget_get_tooltip_text (GTK_WIDGET (accessible));
@@ -1504,6 +1556,34 @@
  
  static void
  gtk_text_selection_bubble_popup_set (GtkText *self)
+--- a/gtk/gtktexthandle.c
++++ b/gtk/gtktexthandle.c
+@@ -658,6 +658,25 @@
+   GtkTextHandle *handle = GTK_TEXT_HANDLE (widget);
+ 
+   graphene_point_t p;
++
++#ifdef GDK_WINDOWING_IOS
++  /* A handle beside the text can be so near to the side of the screen that the
++   * finger has no room left to bring it to the first or last letter. There, a
++   * little way of the finger counts more. */
++  const double side = 10, factor = 4;
++  double width = gtk_widget_get_width (GTK_WIDGET (gtk_widget_get_native (gtk_widget_get_parent (widget))));
++  double start_x, start_y, x;
++
++  if (gtk_gesture_drag_get_start_point (gesture, &start_x, &start_y))
++    {
++      x = start_x + offset_x;
++      if (x < MIN (start_x, side))
++        offset_x -= factor * (MIN (start_x, side) - x);
++      else if (x > MAX (start_x, width - side))
++        offset_x += factor * (x - MAX (start_x, width - side));
++    }
++#endif
++
+   graphene_matrix_transform_point (&handle->surface_transform,
+                                    &GRAPHENE_POINT_INIT (handle->drag_origin.x + offset_x, handle->drag_origin.y + offset_y),
+                                    &p);
 --- a/gtk/gtktextview.c
 +++ b/gtk/gtktextview.c
 @@ -26,6 +26,9 @@

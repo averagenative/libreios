@@ -519,6 +519,20 @@ compare(
 			[self settle:element];
 		/* not [element tap], which refuses an element that iOS says is covered */
 		[[element coordinateWithNormalizedOffset:CGVectorMake(0.5, 0.5)] tap];
+	} else if ([verb isEqualToString:@"order"]) {
+		/* VoiceOver goes through the elements in the order of the tree */
+		NSString *tree = self.app.debugDescription;
+		NSUInteger last = 0;
+
+		for (NSString *label in [rest componentsSeparatedByString:@", "]) {
+			NSUInteger at = [tree rangeOfString:[NSString stringWithFormat:@"label: '%@'", label]
+				options:0 range:NSMakeRange(last, tree.length - last)].location;
+
+			XCTAssertNotEqual(at, (NSUInteger)NSNotFound, @"\"%@\" is not there, or too early", label);
+			if (at == NSNotFound)
+				return;
+			last = at;
+		}
 	} else if ([verb isEqualToString:@"face"]) {
 		/* what "Features > Face ID" of the Simulator does */
 		NSDictionary<NSString *, NSString *> *names = @{ @"seen": @"com.apple.BiometricKit_Sim.pearl.match",

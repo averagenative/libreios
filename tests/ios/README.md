@@ -49,6 +49,7 @@ Coordinates are points from the upper left corner of the window.
 | `beside ICON` | opens the app with that icon at the right of this one, on an iPad with iPadOS 18 |
 | `lift-to APP X Y X2 Y2` | `lift` from this app into another beside it; places on the screen |
 | `value NAME = TEXT` | what VoiceOver reads after the name of a control |
+| `order LABEL, LABEL` | the order in which VoiceOver goes through them |
 | `see LABEL`, `touch LABEL` | waits for it in the accessibility tree, and touches it |
 | `menu LABEL` | chooses from the menu over a text |
 | `answer LABEL` | touches a button in a question of iOS, for a permission |

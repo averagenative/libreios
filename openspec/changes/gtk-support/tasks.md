@@ -35,12 +35,12 @@ version. "Sim" is the simulator; "phone" is a real iPhone.
 - [x] 4.3 Write the input method with `UIKeyInput`, and end the window above the keyboard; check typing, delete, and a field at the bottom of a page
 - [x] 4.4 Write `examples/gtk-demo`: button, entry, long list, menu, dialog, drawing area; check that its XCUITest passes in the sim and that it is used by hand on the phone
 - [x] 4.5 Document GTK apps in the README, with limits and credit; check by following it in a fresh checkout
-- [ ] 4.6 Ask the owner whether to write to GTK's developers and to the author of gtk!10910, and to merge `feat/gtk`
+- [ ] 4.6 Ask the owner whether to write to GTK's developers and to the author of gtk!10910 (merging `feat/gtk` was approved and done)
 
 ## 5. Full text input
 
 - [x] 5.1 Implement `UITextInput` over GTK's surrounding text; check corrections and typing in the middle of a text
-- [ ] 5.2 Composed text; check with the Japanese and Chinese keyboards, and dictation on the phone
+- [x] 5.2 Composed text; check with the Japanese and Chinese keyboards, and dictation on the phone
 - [x] 5.3 Purposes and hints, with no learning of passwords; check each purpose with a picture
 - [x] 5.4 Text handles and the edit menu by touch; check select, copy, cut and paste
 
@@ -54,7 +54,7 @@ version. "Sim" is the simulator; "phone" is a real iPhone.
 ## 7. The iPhone's services, and libadwaita
 
 - [x] 7.1 Build libadwaita, and give the demo an adaptive page; check on the smallest and the largest iPhone sim
-- [ ] 7.2 Clipboard for text, images and files, read only on paste; check copy and paste with Notes, and that a start shows no paste message
+- [x] 7.2 Clipboard for text, images and files, read only on paste; check copy and paste with Notes, and that a start shows no paste message
 - [x] 7.3 File dialogs: open, several, save, folder, cancel; check with the Files app
 - [x] 7.4 Photo picker; check that no permission question appears
 - [x] 7.5 Links; check a web link, a mail link and an unknown kind
@@ -72,14 +72,14 @@ version. "Sim" is the simulator; "phone" is a real iPhone.
 
 - [x] 9.1 Build accesskit-c with iOS adapters, and move GTK's AccessKit code to that release; check that the demo builds with and without it
 - [x] 9.2 Connect the adapter to the window; check names, roles, values and order in the accessibility tree with XCUITest, and change the older tests to find controls by name
-- [ ] 9.3 Text entry, switches and lists; check by hand with VoiceOver on the phone
+- [ ] 9.3 Text entry, switches and lists; check by hand with VoiceOver on the phone (minimally tested by hand: names are read, but it jumps from the title and the menu button in an odd order)
 - [x] 9.4 Follow the iPhone's text size; check at the largest standard size
 - [x] 9.5 Measure the start with VoiceOver off; check that it is at most 5% slower
 
 ## 10. Video, sound, drag and drop
 
 - [x] 10.1 Write the `GtkMediaStream` on AVFoundation; check that a `GtkVideo` in the demo plays, stops, seeks and has sound
-- [ ] 10.2 Sound beside other apps, the silent switch and a phone call; check on the phone
+- [x] 10.2 Sound beside other apps, the silent switch and a phone call; check on the phone
 - [ ] 10.3 Recording from the microphone, after asking; check allow and refuse on the phone
 - [x] 10.4 Drag and drop inside an app and between apps (from gtk!10910, with credit); check text and a file with another app on an iPad sim, and a file into the Files app (out of Files fails for every app in a simulator: check on the phone)
 
@@ -93,7 +93,7 @@ version. "Sim" is the simulator; "phone" is a real iPhone.
 
 - [ ] 12.1 Run all tests of groups 3 to 11 on the oldest iOS sim that Xcode offers and on the newest iPhone at hand, and record both
 - [x] 12.2 Build an existing GTK program that was not written for LibreiOS, without changes to its C code; record what does not fit a phone
-- [ ] 12.3 Check the packed app: no debug entitlement in a release build, no file outside its own storage, no open port
+- [x] 12.3 Check the packed app: no debug entitlement in a release build, no file outside its own storage, no open port
 
 ## 13. What LibreDroid has and LibreiOS lacks
 
@@ -101,6 +101,6 @@ version. "Sim" is the simulator; "phone" is a real iPhone.
 - [x] 13.2 A key behind Face ID, `libreios-device-key`, with the functions, answers and errors of `libredroid-device-key.h`, so that one program needs little `#ifdef`; use the Keychain and the Secure Enclave, no cipher of our own; check in the sim sealing, opening, a refused face, a closed question, damaged bytes and a lost key
 - [ ] 13.3 Try 13.2 on the phone: Face ID, the passcode instead, and a phone where the passcode was removed
 - [x] 13.4 `libreios_request_permission_async()`, as in LibreDroid, for the camera and the microphone; its sentence for iOS, `app.camera` or `app.microphone`, is what declares one, so there is no list `permissions`; check allow, refuse, and a name that the file does not have
-- [ ] 13.5 `libreios release` and a `release` section (done and tested with a stand-in profile; a real one is left): an `.ipa` signed for distribution, without debug entitlements; passwords and keys stay out of the project file and the log (needs the owner's distribution certificate)
+- [x] 13.5 `libreios release` and a `release` section: an `.ipa` signed for distribution, without debug entitlements; passwords and keys stay out of the project file and the log (needs the owner's distribution certificate)
 - [x] 13.6 A documented way to publish: App Store Connect or TestFlight, with the privacy manifest that Apple asks for, and what the licences of the app and its libraries (AGPL, LGPL) mean for the App Store
 - [ ] 13.7 GStreamer, libdex and libpq: add each one when a program needs it, not before

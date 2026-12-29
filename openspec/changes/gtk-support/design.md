@@ -567,6 +567,31 @@ GLib took UTC for the local time on an iPhone: an app may not read
 and GLib does so now. A simulator has the files of the Mac, so it never showed the
 fault. On the 12 the zone and the offset are right. Named zones worked before.
 
+## Results: checked by hand on the 12
+
+Dictation in the GTK demo, sound with the silent switch and a call, the demo after
+two minutes behind the locked screen, Face ID and then the passcode, and recent
+files of iCloud Drive in GNOME Text Editor.
+Text both ways and pictures between the demo and Notes.
+
+VoiceOver is only minimally tested by hand.
+
+## Results: a release
+
+`examples/push-demo` with a certificate and a profile for the App Store: the
+signature is valid, a debugger may not enter, the app has only its own Keychain
+group, and no folder of the Mac is in it. The running GTK demo has no open port.
+It was not sent to Apple, who would also want an icon.
+
+## Results: handles and VoiceOver at the edges
+
+A selection handle near the side of the screen could not reach the first letter:
+the finger had no way left. Within 10 points of the side its way now counts more.
+
+VoiceOver goes through the elements in the order of GTK's children, and there a
+title bar comes after the content of its window. Now a child comes before all that
+is entirely below it.
+
 ## Results: files after a new start
 
 iOS lets an app into a picked file only until the app ends. GNOME Text Editor

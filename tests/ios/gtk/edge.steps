@@ -1,0 +1,19 @@
+# examples/gtk-demo on an iPhone 16 Pro: the handle before a word near the side
+# of the screen, taken so far out that the finger has little room
+app org.libreios.gtkdemo
+state-file Library/Application Support/data/share/state.ini
+launch
+expect state.window = shown
+wait 1
+tap 200 330
+wait 1
+keys a dog in lines
+wait 1
+long-press 36 322 1
+wait 1
+drag 5 340 1 340
+wait 1
+screenshot edge
+# what is typed takes the place of the selection
+keys x
+expect state.lines = x in lines

@@ -1,3 +1,44 @@
+--- a/glib/gtimezone.c
++++ b/glib/gtimezone.c
+@@ -504,6 +504,18 @@
+ #endif /* defined(__sun) && defined(__SRVR) */
+ 
+ #ifdef G_OS_UNIX
++#ifdef __APPLE__
++#include <TargetConditionals.h>
++#endif
++
++/* An app on an iPhone may not read /etc/localtime, but this one, to which it
++ * leads there. A simulator has the files of the Mac, without it. */
++#if defined (__APPLE__) && TARGET_OS_IPHONE && !TARGET_OS_SIMULATOR
++#define LOCALTIME_FILE "/var/db/timezone/localtime"
++#else
++#define LOCALTIME_FILE "/etc/localtime"
++#endif
++
+ #define MAX_SYMLINKS 20
+ 
+ /*
+@@ -584,8 +596,8 @@
+     tzdir = zone_info_base_dir ();
+ 
+   /* Resolve the actual timezone pointed to by /etc/localtime. */
+-  if (g_lstat ("/etc/localtime", &buf) == 0 && S_ISLNK (buf.st_mode))
+-    resolved_identifier = resolve_symlink_to_zoneinfo ("/etc/localtime", tzdir);
++  if (g_lstat (LOCALTIME_FILE, &buf) == 0 && S_ISLNK (buf.st_mode))
++    resolved_identifier = resolve_symlink_to_zoneinfo (LOCALTIME_FILE, tzdir);
+ 
+   if (resolved_identifier == NULL)
+     {
+@@ -665,7 +677,7 @@
+       if (resolved_identifier == NULL)
+         goto out;
+ 
+-      filename = g_strdup ("/etc/localtime");
++      filename = g_strdup (LOCALTIME_FILE);
+     }
+ 
+   file = g_mapped_file_new (filename, FALSE, NULL);
 --- a/gio/giomodule.c
 +++ b/gio/giomodule.c
 @@ -1110,6 +1110,10 @@

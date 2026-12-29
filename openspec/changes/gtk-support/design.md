@@ -560,6 +560,13 @@ come from the profile, but no app was signed for distribution yet.
 The GTK demo, just started in the simulator, had no open port and wrote only in
 its own storage.
 
+## Results: the time zone
+
+GLib took UTC for the local time on an iPhone: an app may not read
+`/etc/localtime`. It may read `/var/db/timezone/localtime`, to which that leads,
+and GLib does so now. A simulator has the files of the Mac, so it never showed the
+fault. On the 12 the zone and the offset are right. Named zones worked before.
+
 ## Results: the simulator of an Apple-chip Mac
 
 GTK, libadwaita and both demos build for `iphonesimulator-arm64`, on an Intel Mac

@@ -8,6 +8,8 @@
 
 #include <cairo-pdf.h>
 #include <glib/gi18n.h>
+#include <time.h>
+
 #include <gtk/gtk.h>
 #ifdef HAVE_RECORD
 #include <libreios-record.h>
@@ -55,6 +57,25 @@ count(const gchar *key)
 {
 	g_key_file_set_integer(state, "demo", key, g_key_file_get_integer(state, "demo", key, NULL) + 1);
 	save_state();
+}
+
+/* Whether GLib has the time zone of the phone */
+static void
+note_clock(void)
+{
+	GDateTime *now = g_date_time_new_now_local();
+	time_t seconds = (time_t)g_date_time_to_unix(now);
+	struct tm local;
+	gchar *text;
+
+	localtime_r(&seconds, &local);
+	text = g_strdup_printf("%ld", (glong)(g_date_time_get_utc_offset(now) / G_TIME_SPAN_MINUTE));
+	note("utc-minutes", text);
+	g_free(text);
+	note("zone", g_time_zone_get_identifier(g_date_time_get_timezone(now)));
+	note("clock", g_date_time_get_utc_offset(now) / G_TIME_SPAN_SECOND == local.tm_gmtoff ?
+		"of the phone" : "other");
+	g_date_time_unref(now);
 }
 
 static void
@@ -1254,6 +1275,8 @@ on_suspended(
 	(void)pspec;
 	(void)user_data;
 	note("suspended", gtk_window_is_suspended(GTK_WINDOW(window)) ? "yes" : "no");
+	/* the zone can have changed meanwhile */
+	note_clock();
 }
 
 static void
@@ -1348,6 +1371,7 @@ on_activate(
 	on_setting(gtk_settings_get_default(), NULL, NULL);
 	note("language", pango_language_to_string(gtk_get_default_language()));
 	note("direction", gtk_widget_get_default_direction() == GTK_TEXT_DIR_RTL ? "rtl" : "ltr");
+	note_clock();
 	note("click-label", _("Click me"));
 	note("gtk-text", g_dgettext("gtk40", "_Cancel"));
 	note("window", "shown");

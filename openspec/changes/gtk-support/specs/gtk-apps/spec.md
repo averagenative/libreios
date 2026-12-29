@@ -103,3 +103,12 @@ A GTK app SHALL be signed and installed in the same way as a web app.
 
 - **WHEN** a GTK app is built for `iphoneos-arm64` with `signing`
 - **THEN** it installs and starts on a registered iPhone
+
+### Requirement: Release build
+
+A release build SHALL be signed for distribution, and SHALL NOT have the entitlement for debugging.
+
+#### Scenario: Secrets
+
+- **WHEN** a release build is made
+- **THEN** no password or key is in the app, in the project file or in the log

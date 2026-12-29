@@ -107,3 +107,40 @@ A project that turns on push SHALL get the device token and each message in the 
 
 - **WHEN** the person allows notifications in an app with push
 - **THEN** the program gets the token, and it is not written to the log
+
+### Requirement: Time zone
+
+The local time of GLib SHALL be the local time of the phone.
+
+#### Scenario: Phone outside UTC
+
+- **WHEN** the phone is set to a time zone that is not UTC, and the program asks GLib for the local time
+- **THEN** the program gets the time that the phone shows
+
+### Requirement: A secret behind Face ID
+
+A program SHALL be able to seal a small secret with a key of the phone that opens only after Face ID, Touch ID or the passcode.
+
+#### Scenario: Opening
+
+- **WHEN** the program opens a sealed secret and the person is recognised
+- **THEN** the program gets the secret
+
+#### Scenario: Refused
+
+- **WHEN** the person closes the question
+- **THEN** the program gets an error that says so, and not the secret
+
+#### Scenario: Damaged
+
+- **WHEN** the sealed bytes were changed
+- **THEN** the program gets an error that differs from that of a lost key
+
+### Requirement: Permissions
+
+A program SHALL ask iOS only for the permissions that its project file names.
+
+#### Scenario: Not in the project file
+
+- **WHEN** the program asks for the camera and the project file does not name it
+- **THEN** the program gets an error, and the app does not end

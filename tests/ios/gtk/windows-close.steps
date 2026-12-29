@@ -1,0 +1,35 @@
+# examples/gtk-demo on an 11 inch iPad with iPadOS 18: windows that the program
+# closes, that the person opens, and that iOS remembers
+app org.libreios.gtkdemo
+state-file Library/Application Support/data/share/state.ini
+launch
+expect state.window = shown
+expect state.windows = 1
+wait 1
+touch Menu
+wait 1
+touch New window
+expect state.windows = 2
+wait 4
+tap 795 46
+wait 1
+touch Close window
+expect state.windows = 1
+wait 2
+# the button of iPadOS for a new window
+tap 410 13
+wait 2
+app com.apple.springboard
+answer New Window
+wait 4
+app org.libreios.gtkdemo
+expect state.windows = 2
+# starts again with the windows that iOS remembers
+end
+launch
+expect state.window = shown
+wait 7
+tap 200 177
+wait 1
+keys left
+expect state.text = left

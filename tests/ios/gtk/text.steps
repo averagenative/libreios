@@ -1,0 +1,28 @@
+# examples/gtk-demo on an iPhone 16 Pro: iOS corrects what is typed. Not
+# "teh": the keyboard learns a word that is typed again and again.
+app org.libreios.gtkdemo
+state-file Library/Application Support/data/share/state.ini
+launch
+tap 200 214
+wait 1
+keys cat wrold dont go
+expect state.text = cat world don't go
+screenshot entry
+
+# in the middle of the text: at the start of it
+tap 22 214
+wait 1
+keys x
+expect state.text = xcat world don't go
+delete
+expect state.text = cat world don't go
+
+# the same in a text of more than one line
+tap 200 330
+wait 1
+keys my wrold
+keys  is
+expect state.lines = my world is
+delete
+expect state.lines = my world i
+screenshot lines

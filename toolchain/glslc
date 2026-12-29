@@ -1,0 +1,31 @@
+#!/bin/bash
+# libreios - C programs on GLib as iOS apps
+# Copyright (C) 2026 Ben Doty
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The options of Google's glslc that GTK uses, for glslang, which is much
+# smaller to build. It is next to this file in the tools directory.
+
+set -euo pipefail
+
+args=(-V --quiet --glsl-version 450 '-P#extension GL_GOOGLE_include_directive : require')
+while (($# > 0)); do
+	case $1 in
+	-std=450) ;;
+	--target-env=*) args+=(--target-env "${1#*=}") ;;
+	-fshader-stage=vertex) args+=(-S vert) ;;
+	-fshader-stage=fragment) args+=(-S frag) ;;
+	-D* | -I*) args+=("$1") ;;
+	-o)
+		args+=(-o "$2")
+		shift
+		;;
+	-*)
+		printf 'glslc: unknown option %s\n' "$1" >&2
+		exit 1
+		;;
+	*) args+=("$1") ;;
+	esac
+	shift
+done
+exec "$(dirname "$0")/glslang" "${args[@]}"

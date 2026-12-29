@@ -1,0 +1,14 @@
+# tests/ios/gtk/test-app: what the person sees when main() returns
+app org.libreios.gtktest
+state-file Library/Application Support/data/share/state.ini
+env TEST=fail
+launch
+see The program ended with status 1.
+env TEST=late
+launch
+see The program ended with status 3.
+env TEST=
+launch
+expect state.window = shown
+wait 2
+touch-to-end Quit

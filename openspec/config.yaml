@@ -1,0 +1,12 @@
+schema: spec-driven
+
+context: |
+  LibreiOS is guided by LibreDroid: where both have a feature, use its names
+  and its YAML keys unless iOS makes that impossible.
+  Write in plain, short sentences.
+  Files that go into GTK or another library keep that library's licence, so
+  that they can be offered upstream; the rest is AGPL-3.0-or-later.
+
+rules:
+  tasks:
+    - Each task says how it is checked, in the simulator or on a real iPhone.

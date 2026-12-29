@@ -19,7 +19,6 @@
 #import <UIKit/UIKit.h>
 #import <WebKit/WebKit.h>
 
-#include <dlfcn.h>
 #include <errno.h>
 #include <pthread.h>
 #include <stdatomic.h>
@@ -28,12 +27,12 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
-typedef int (*MainFunc)(int argc, char **argv);
+#include "program.h"
 
 static NSString *const kAddress = @"LibreiosServerAddress";
 
 static struct {
-	MainFunc main;
+	LiMainFunc main;
 	int argc;
 	char **argv;
 } program;
@@ -138,17 +137,6 @@ is_listening(int port)
 	return answers;
 }
 
-static UIColor *
-color_from_hex(NSString *text)
-{
-	unsigned value = 0;
-
-	if (text.length != 7 || ![[NSScanner scannerWithString:[text substringFromIndex:1]] scanHexInt:&value])
-		return UIColor.systemBackgroundColor;
-	return [UIColor colorWithRed:((value >> 16) & 255) / 255.0 green:((value >> 8) & 255) / 255.0
-		blue:(value & 255) / 255.0 alpha:1];
-}
-
 /* The https address that the person means, or nil. */
 static NSURL *
 server_url(NSString *text)
@@ -190,7 +178,7 @@ server_url(NSString *text)
 {
 	WKWebViewConfiguration *configuration = [WKWebViewConfiguration new];
 	UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
-	UIColor *background = color_from_hex(self.settings[@"background"]);
+	UIColor *background = li_color_from_hex(self.settings[@"background"]);
 	UIStackView *stack;
 	__weak WebController *weak = self;
 
@@ -497,38 +485,15 @@ server_url(NSString *text)
 
 - (void)startProgram:(NSDictionary *)settings
 {
-	NSFileManager *files = NSFileManager.defaultManager;
-	NSURL *support = [files URLForDirectory:NSApplicationSupportDirectory inDomain:NSUserDomainMask
-		appropriateForURL:nil create:YES error:NULL];
-	NSURL *cache = [files URLForDirectory:NSCachesDirectory inDomain:NSUserDomainMask
-		appropriateForURL:nil create:YES error:NULL];
-	NSString *data = [support URLByAppendingPathComponent:@"data"].path;
+	NSString *data = li_program_set_directories();
 	NSString *assets = [NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:@"assets"];
-	NSString *library = [NSBundle.mainBundle.privateFrameworksPath
-		stringByAppendingPathComponent:@"Program.framework/Program"];
 	NSArray<NSString *> *args = settings[@"args"];
 	pthread_attr_t attr;
 	pthread_t thread;
-	void *handle;
 	int i;
 
-	/* closed until the first unlock after a restart, and with no other app */
-	[files createDirectoryAtPath:data withIntermediateDirectories:YES
-		attributes:@{NSFileProtectionKey: NSFileProtectionCompleteUntilFirstUserAuthentication} error:NULL];
-	setenv("HOME", data.fileSystemRepresentation, 1);
-	setenv("XDG_DATA_HOME", [data stringByAppendingPathComponent:@"share"].fileSystemRepresentation, 1);
-	setenv("XDG_CONFIG_HOME", [data stringByAppendingPathComponent:@"config"].fileSystemRepresentation, 1);
-	setenv("XDG_STATE_HOME", [data stringByAppendingPathComponent:@"state"].fileSystemRepresentation, 1);
-	setenv("XDG_CACHE_HOME", cache.path.fileSystemRepresentation, 1);
-	setenv("XDG_RUNTIME_DIR", NSTemporaryDirectory().fileSystemRepresentation, 1);
-	setenv("XDG_DATA_DIRS", [assets stringByAppendingPathComponent:@"share"].fileSystemRepresentation, 1);
-	setenv("SSL_CERT_FILE", [NSBundle.mainBundle pathForResource:@"cacert" ofType:@"pem"].fileSystemRepresentation ?: "", 1);
-	chdir(data.fileSystemRepresentation);
-
-	handle = dlopen(library.fileSystemRepresentation, RTLD_NOW | RTLD_GLOBAL);
-	program.main = handle != NULL ? (MainFunc)dlsym(handle, "main") : NULL;
+	program.main = li_program_open(NULL);
 	if (program.main == NULL) {
-		NSLog(@"libreios: cannot open the program: %s", dlerror());
 		atomic_store(&ended, 1);
 		return;
 	}

@@ -1,0 +1,11 @@
+# Tests the main loop that GLib and UIKit share. Run it in a simulator:
+#   SIMCTL_CHILD_LOOPTEST=basic libreios run tests/loop
+# and read its lines with "simctl launch --console-pty". See looptest.c.
+app:
+  name: Loop test
+  id: org.libreios.looptest
+  version: 0.1.0
+kind: gtk
+build:
+  system: make
+  target: build/looptest

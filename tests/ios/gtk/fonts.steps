@@ -1,0 +1,12 @@
+# tests/ios/gtk/test-app: text by Pango and Cairo alone, in the fonts of iOS.
+# The picture is fonts.png beside the state file.
+app org.libreios.gtktest
+state-file Library/Application Support/data/share/fonts.ini
+env TEST=fonts
+launch
+expect state.missing-latin = 0
+expect state.missing-arabic = 0
+expect state.missing-chinese = 0
+expect state.missing-emoji = 0
+expect state.emoji = Apple Color Emoji
+env TEST=

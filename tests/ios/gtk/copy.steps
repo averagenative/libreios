@@ -1,0 +1,37 @@
+# examples/gtk-demo on an iPhone 16 Pro: select, copy and paste by touch
+app org.libreios.gtkdemo
+state-file Library/Application Support/data/share/state.ini
+launch
+
+# two taps select a word; what is typed takes its place
+tap 200 214
+wait 1
+keys cat and some more
+double-tap 32 214
+wait 1
+# iOS must not finish the last word in the new selection
+expect state.text = cat and some more
+screenshot selected
+keys a
+expect state.text = a and some more
+
+# holding a word selects it and opens the menu
+tap 200 330
+wait 1
+keys dog in lines
+long-press 28 322 1
+wait 1
+expect state.lines = dog in lines
+screenshot menu
+menu Copy
+wait 1
+expect state.lines = dog in lines
+
+# and paste behind the text of the entry
+tap 300 214
+wait 1
+long-press 300 214 1
+wait 1
+screenshot paste
+menu Paste
+expect state.text = a and some moredog

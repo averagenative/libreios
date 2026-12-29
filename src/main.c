@@ -38,7 +38,7 @@ main(
 	char	**argv
 )
 {
-	GOptionContext *context = g_option_context_new("build|run [DIR]");
+	GOptionContext *context = g_option_context_new("build|run|release [DIR]");
 	GError *error = NULL;
 	const gchar *home = g_getenv("LIBREIOS_HOME");
 	const gchar *shell = g_getenv("LIBREIOS_SHELL");
@@ -46,7 +46,7 @@ main(
 	LiPaths paths;
 	gchar *source;
 	gchar *app;
-	gboolean run;
+	gboolean run, release;
 
 	g_option_context_set_summary(context, "Make an iOS app from a C program on GLib.");
 	g_option_context_add_main_entries(context, entries, NULL);
@@ -59,13 +59,20 @@ main(
 		return 0;
 	}
 	run = argc >= 2 && g_str_equal(argv[1], "run");
-	if (argc < 2 || argc > 3 || (!run && !g_str_equal(argv[1], "build"))) {
+	release = argc >= 2 && g_str_equal(argv[1], "release");
+	if (argc < 2 || argc > 3 || (!run && !release && !g_str_equal(argv[1], "build"))) {
 		gchar *help = g_option_context_get_help(context, TRUE, NULL);
 
 		g_printerr("%s", help);
 		g_free(help);
 		return 2;
 	}
+	if (release && target != NULL) {
+		g_printerr("libreios: release is always for iphoneos-arm64\n");
+		return 2;
+	}
+	if (release)
+		target = g_strdup("iphoneos-arm64");
 	if (target == NULL)
 		target = default_target();
 	source = g_canonicalize_filename(argc == 3 ? argv[2] : ".", NULL);
@@ -80,7 +87,7 @@ main(
 	paths.work = g_build_filename(source, "build", "libreios", target, NULL);
 	paths.home = home != NULL ? home : g_build_filename(g_get_home_dir(), ".local", "share", "libreios", NULL);
 	paths.shell = shell != NULL ? shell : LIBREIOS_SHELL;
-	app = li_build(config, &paths, &error);
+	app = release ? li_release(config, &paths, &error) : li_build(config, &paths, &error);
 	if (app == NULL) {
 		g_printerr("libreios: %s\n", error->message);
 		return 1;

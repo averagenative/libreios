@@ -18,7 +18,10 @@ project('libreios-toolchain', 'c',
 
 toolchain_deps = ['glib-2.0', 'gio-2.0', 'gio-unix-2.0', 'gmodule-2.0', 'yaml-0.1', 'json-glib-1.0']
 if meson.is_cross_build()
+  # GTK first: its own wraps (cairo, harfbuzz, ...) become the ones in use
+  toolchain_deps = ['gtk4'] + toolchain_deps
   toolchain_deps += [
+    'libadwaita-1',
     'openssl',
     'sqlite3',
     'libxml-2.0',
@@ -36,6 +39,9 @@ foreach name : toolchain_deps
 endforeach
 
 if meson.is_cross_build()
+  # data only: the icons that GTK and libadwaita apps name
+  subproject('adwaita-icon-theme')
+
   import('pkgconfig').generate(
     name: 'gioopenssl',
     description: 'The TLS backend of GIO, as a static library',
@@ -50,6 +56,58 @@ if meson.is_cross_build()
     description: 'TLS for GIO in an iOS app',
     version: meson.project_version(),
     subdirs: 'libreios',
+    # also for a program that does not call it: the shell of GTK apps does
+    libraries: ['-Wl,-u,_g_io_openssl_load'],
     requires: ['gioopenssl'],
+  )
+
+  add_languages('objc', native: false)
+  record = static_library('libreios-record', '../shell/c/libreios-record.m',
+    objc_args: '-fobjc-arc', dependencies: dependency('gio-2.0'), install: true)
+  install_headers('../shell/c/libreios-record.h', subdir: 'libreios')
+  import('pkgconfig').generate(record,
+    name: 'libreios-record',
+    description: 'Sound from the microphone in an iOS app',
+    subdirs: 'libreios',
+    requires: ['gio-2.0'],
+    libraries: ['-framework', 'AVFAudio', '-framework', 'UIKit', '-framework', 'Foundation'],
+  )
+
+  permissions = static_library('libreios', '../shell/c/libreios.m',
+    objc_args: '-fobjc-arc', dependencies: dependency('gio-2.0'), install: true)
+  install_headers('../shell/c/libreios.h', subdir: 'libreios')
+  import('pkgconfig').generate(permissions,
+    name: 'libreios',
+    description: 'The permissions of an iOS app',
+    subdirs: 'libreios',
+    requires: ['gio-2.0'],
+    libraries: ['-framework', 'AVFoundation', '-framework', 'Foundation'],
+  )
+
+  device_key = static_library('libreios-device-key', '../shell/c/libreios-device-key.m',
+    objc_args: '-fobjc-arc', dependencies: dependency('gio-2.0'), install: true)
+  install_headers('../shell/c/libreios-device-key.h', subdir: 'libreios')
+  import('pkgconfig').generate(device_key,
+    name: 'libreios-device-key',
+    description: 'A secret behind Face ID in an iOS app',
+    subdirs: 'libreios',
+    requires: ['gio-2.0'],
+    libraries: ['-framework', 'LocalAuthentication', '-framework', 'Security', '-framework', 'UIKit',
+      '-framework', 'Foundation'],
+  )
+
+  # what GNOME programs expect of a desktop
+  install_data('schemas/org.gnome.desktop.privacy.gschema.xml',
+    install_dir: get_option('datadir') / 'glib-2.0' / 'schemas')
+
+  push = static_library('libreios-push', '../shell/c/libreios-push.m',
+    objc_args: '-fobjc-arc', dependencies: dependency('gio-2.0'), install: true)
+  install_headers('../shell/c/libreios-push.h', subdir: 'libreios')
+  import('pkgconfig').generate(push,
+    name: 'libreios-push',
+    description: 'Messages of a server for an iOS app',
+    subdirs: 'libreios',
+    requires: ['gio-2.0'],
+    libraries: ['-framework', 'UserNotifications', '-framework', 'UIKit', '-framework', 'Foundation'],
   )
 endif

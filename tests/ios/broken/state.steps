@@ -1,0 +1,6 @@
+# must fail in line 6: one tap is not two
+app org.libreios.probe
+launch
+tap 100 200
+expect state.touches = 1
+expect state.touches = 2

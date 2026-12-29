@@ -1,0 +1,51 @@
+# examples/gtk-demo on an iPhone 16 Pro: every way to open the menu of a text
+app org.libreios.gtkdemo
+state-file Library/Application Support/data/share/state.ini
+launch
+expect state.window = shown
+
+# two taps on a word, in a text of more than one line
+tap 200 330
+wait 1
+keys dog in lines
+double-tap 28 322
+wait 1
+screenshot word
+menu Copy
+wait 1
+
+# holding a field that is empty and has no cursor yet
+long-press 200 214 1
+menu Paste
+expect state.text = dog
+
+# holding the end of a text, right after a tap there
+tap 300 214
+long-press 300 214 1
+menu Paste
+expect state.text = dogdog
+
+# a tap on the cursor
+wait 1
+tap 300 214
+menu Paste
+expect state.text = dogdogdog
+
+# all, then a tap on the selection
+wait 1
+long-press 28 322 1
+wait 1
+screenshot held
+menu Select All
+wait 1
+tap 60 322
+menu Cut
+expect state.lines != dog in lines
+
+# holding an empty text of more than one line
+wait 1
+long-press 200 330 1
+menu Paste
+expect state.lines = dog in lines
+wait 1
+screenshot pasted

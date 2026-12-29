@@ -1,0 +1,18 @@
+# examples/push-demo: tests/ios/gtk/push runs this and sends the messages
+app org.libreios.pushdemo
+state-file Library/Application Support/data/share/state.ini
+launch
+expect state.window = shown
+answer Allow
+expect state.token = yes
+# in front
+expect state.count = 1
+expect state.touched = no
+wait 6
+# the message starts the program that has ended
+end
+app com.apple.springboard
+answer NotificationShortLookView
+app org.libreios.pushdemo
+expect state.touched = yes
+expect state.count = 1

@@ -37,10 +37,18 @@ gchar *li_info_plist(
 	const gchar	*target
 );
 
+gchar *li_privacy_manifest(void);
+
 gchar *li_settings_plist(const LiConfig *config);
 
 gchar *li_build(
 	const LiConfig	*config,
+	const LiPaths	*paths,
+	GError		**error
+);
+
+gchar *li_release(
+	LiConfig	*config,
 	const LiPaths	*paths,
 	GError		**error
 );

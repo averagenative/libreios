@@ -24,7 +24,8 @@ extern void g_io_openssl_load(GIOModule *module);
  * libreios_tls_init:
  * @error: return location for a #GError
  *
- * Call it once in main(), before the first connection.
+ * Call it once in main(), before the first connection. A GTK app need not:
+ * it is enough to link "libreios-tls".
  *
  * Returns: %FALSE when the certificates cannot be read; each TLS
  *   connection then fails, none is unverified
@@ -35,6 +36,9 @@ libreios_tls_init(GError **error)
 	const gchar *path = g_getenv("SSL_CERT_FILE");
 	GTlsDatabase *database;
 
+	/* the shell of a GTK app has done it before main() */
+	if (g_type_from_name("GTlsBackendOpenssl") != 0)
+		return TRUE;
 	g_io_openssl_load(NULL);
 	if (path == NULL || *path == '\0') {
 		g_set_error_literal(error, G_TLS_ERROR, G_TLS_ERROR_UNAVAILABLE, "SSL_CERT_FILE is not set");

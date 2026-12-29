@@ -1,0 +1,2113 @@
+--- a/gdk/gdkconfig.h.meson
++++ b/gdk/gdkconfig.h.meson
+@@ -14,6 +14,7 @@
+ #mesondefine GDK_WINDOWING_ANDROID
+ #mesondefine GDK_WINDOWING_BROADWAY
+ #mesondefine GDK_WINDOWING_MACOS
++#mesondefine GDK_WINDOWING_IOS
+ #mesondefine GDK_WINDOWING_WAYLAND
+ #mesondefine GDK_WINDOWING_WIN32
+ 
+--- a/gdk/gdkdisplaymanager.c
++++ b/gdk/gdkdisplaymanager.c
+@@ -40,6 +40,10 @@
+ #include "android/gdkandroiddisplay-private.h"
+ #endif
+ 
++#ifdef GDK_WINDOWING_IOS
++#include "ios/gdkiosdisplay-private.h"
++#endif
++
+ #ifdef GDK_WINDOWING_BROADWAY
+ #include "broadway/gdkprivate-broadway.h"
+ #endif
+@@ -268,6 +272,9 @@
+ static GdkBackend gdk_backends[] = {
+ #ifdef GDK_WINDOWING_ANDROID
+   { "android", _gdk_android_display_open },
++#endif
++#ifdef GDK_WINDOWING_IOS
++  { "ios",     _gdk_ios_display_open },
+ #endif
+ #ifdef GDK_WINDOWING_MACOS
+   { "macos",   _gdk_macos_display_open },
+--- a/gdk/meson.build
++++ b/gdk/meson.build
+@@ -188,6 +188,7 @@
+ gdkconfig_cdata.set('GDK_WINDOWING_WIN32', win32_enabled)
+ gdkconfig_cdata.set('GDK_WINDOWING_BROADWAY', broadway_enabled)
+ gdkconfig_cdata.set('GDK_WINDOWING_MACOS', macos_enabled)
++gdkconfig_cdata.set('GDK_WINDOWING_IOS', ios_enabled)
+ gdkconfig_cdata.set('GDK_RENDERING_CAIRO', true)
+ gdkconfig_cdata.set('GDK_RENDERING_GL', true)
+ gdkconfig_cdata.set('GDK_RENDERING_VULKAN', have_vulkan)
+@@ -276,7 +277,7 @@
+ 
+ gdk_backends = []
+ gdk_backends_gen_headers = []  # non-public generated headers
+-foreach backend : ['android', 'broadway', 'wayland', 'win32', 'x11', 'macos']
++foreach backend : ['android', 'broadway', 'ios', 'wayland', 'win32', 'x11', 'macos']
+   if get_variable('@0@_enabled'.format(backend))
+     subdir(backend)
+     gdk_deps += get_variable('gdk_@0@_deps'.format(backend))
+--- a/gsk/gpu/gskgpuclearop.c
++++ b/gsk/gpu/gskgpuclearop.c
+@@ -45,9 +45,18 @@
+ {
+   GskGpuClearOp *self = (GskGpuClearOp *) op;
+   VkClearValue clear_value;
++  VkRect2D scissor = {
++    { self->rect.x, self->rect.y },
++    { self->rect.width, self->rect.height },
++  };
+ 
+   memcpy (clear_value.color.float32, self->color, sizeof (float) * 4);
+ 
++  /* vkCmdClearAttachments is clipped by the current scissor rectangle, just
++   * like glClear is clipped by GL_SCISSOR_BOX. Set the scissor to the clear
++   * rectangle for the duration of the clear and restore it afterwards. */
++  vkCmdSetScissor (state->vk_command_buffer, 0, 1, &scissor);
++
+   vkCmdClearAttachments (state->vk_command_buffer,
+                          1,
+                          &(VkClearAttachment) {
+@@ -64,6 +73,16 @@
+                            0,
+                            1
+                          });
++
++  if (state->vk_scissor_valid)
++    vkCmdSetScissor (state->vk_command_buffer, 0, 1, &state->vk_scissor);
++
++  /* MoltenVK implements vkCmdClearAttachments by restarting the Metal render
++   * encoder, which drops the descriptor sets bound so far. Invalidate the
++   * cached image and clip mask bindings so the next shader re-binds them. */
++  state->current_images[0] = NULL;
++  state->current_images[1] = NULL;
++  state->clip_mask = NULL;
+ 
+   return op->next;
+ }
+--- a/gsk/gpu/gskgpuopprivate.h
++++ b/gsk/gpu/gskgpuopprivate.h
+@@ -43,6 +43,10 @@
+   VkFormat vk_format;
+   VkCommandBuffer vk_command_buffer;
+   VkDescriptorSet vk_globals_descriptor_set;
++  VkBuffer vk_vertex_buffer;
++  VkDeviceSize vk_vertex_buffer_offset;
++  VkRect2D vk_scissor;
++  gboolean vk_scissor_valid;
+   GskGpuBlend blend;
+ 
+   GskVulkanSemaphores *semaphores;
+--- a/gsk/gpu/gskgpuscissorop.c
++++ b/gsk/gpu/gskgpuscissorop.c
+@@ -41,13 +41,13 @@
+ {
+   GskGpuScissorOp *self = (GskGpuScissorOp *) op;
+ 
+-  vkCmdSetScissor (state->vk_command_buffer,
+-                   0,
+-                   1,
+-                   &(VkRect2D) {
+-                     { self->rect.x, self->rect.y },
+-                     { self->rect.width, self->rect.height },
+-                   });
++  state->vk_scissor = (VkRect2D) {
++    { self->rect.x, self->rect.y },
++    { self->rect.width, self->rect.height },
++  };
++  state->vk_scissor_valid = TRUE;
++
++  vkCmdSetScissor (state->vk_command_buffer, 0, 1, &state->vk_scissor);
+ 
+   return op->next;
+ }
+--- a/gsk/gpu/gskgpushaderop.c
++++ b/gsk/gpu/gskgpushaderop.c
+@@ -158,9 +158,26 @@
+ 
+   for (i = 0; i < n_ops; i += max_ops_per_draw)
+     {
++      VkDeviceSize offset = self->vertex_offset + i * shader_op_class->vertex_size;
++
++      /* Instance data is stored in the vertex buffer as per-instance vertex
++       * attributes, so select the batch with the buffer binding offset
++       * instead of relying on a non-zero firstInstance. Some drivers and
++       * translation layers do not implement baseInstance for instanced
++       * vertex attributes. */
++      if (state->vk_vertex_buffer_offset != offset)
++        {
++          vkCmdBindVertexBuffers (state->vk_command_buffer,
++                                  0,
++                                  1,
++                                  &state->vk_vertex_buffer,
++                                  &offset);
++          state->vk_vertex_buffer_offset = offset;
++        }
++
+       vkCmdDraw (state->vk_command_buffer,
+                  shader_op_class->n_instances, MIN (max_ops_per_draw, n_ops - i),
+-                 0, self->vertex_offset / shader_op_class->vertex_size + i);
++                 0, 0);
+     }
+  
+   return next;
+--- a/gsk/gpu/gskvulkanframe.c
++++ b/gsk/gpu/gskvulkanframe.c
+@@ -326,13 +326,15 @@
+                                       });
+ 
+   if (vertex_buffer)
+-    vkCmdBindVertexBuffers (priv->vk_command_buffer,
+-                            0,
+-                            1,
+-                            (VkBuffer[1]) {
+-                                gsk_vulkan_buffer_get_vk_buffer (GSK_VULKAN_BUFFER (vertex_buffer))
+-                            },
+-                            (VkDeviceSize[1]) { 0 });
++    {
++      state.vk_vertex_buffer = gsk_vulkan_buffer_get_vk_buffer (GSK_VULKAN_BUFFER (vertex_buffer));
++      state.vk_vertex_buffer_offset = 0;
++      vkCmdBindVertexBuffers (priv->vk_command_buffer,
++                              0,
++                              1,
++                              &state.vk_vertex_buffer,
++                              &state.vk_vertex_buffer_offset);
++    }
+ 
+   gsk_semaphores_init (&semaphores.wait_semaphores);
+   gsk_semaphore_values_init (&semaphores.wait_semaphore_values);
+--- a/gsk/gpu/gskvulkanimage.c
++++ b/gsk/gpu/gskvulkanimage.c
+@@ -2,6 +2,10 @@
+ 
+ #include "gskvulkanimageprivate.h"
+ 
++#ifdef __APPLE__
++#include <TargetConditionals.h>
++#endif
++
+ #include "gskgpuutilsprivate.h"
+ #include "gskvulkanbufferprivate.h"
+ #include "gskvulkanframeprivate.h"
+@@ -601,13 +605,24 @@
+                                0, //with_mipmap ? (GSK_GPU_IMAGE_CAN_MIPMAP | GSK_GPU_IMAGE_RENDERABLE | GSK_GPU_IMAGE_FILTERABLE) : 0,
+                                width,
+                                height,
++#if defined (__APPLE__) && TARGET_OS_SIMULATOR
++                               /* Metal aborts there on a linear texture in memory that the CPU can write */
++                               VK_IMAGE_TILING_OPTIMAL,
++#else
+                                VK_IMAGE_TILING_LINEAR,
++#endif
+                                VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
+                                VK_IMAGE_USAGE_TRANSFER_DST_BIT |
+                                VK_IMAGE_USAGE_SAMPLED_BIT,
++#if defined (__APPLE__) && TARGET_OS_SIMULATOR
++                               VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
++                               VK_IMAGE_LAYOUT_UNDEFINED,
++                               0,
++#else
+                                VK_PIPELINE_STAGE_TRANSFER_BIT,
+                                VK_IMAGE_LAYOUT_PREINITIALIZED,
+                                VK_ACCESS_TRANSFER_WRITE_BIT,
++#endif
+                                VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+ 
+   return GSK_GPU_IMAGE (self);
+--- a/gtk/a11y/gtkaccesskitcontext.c
++++ b/gtk/a11y/gtkaccesskitcontext.c
+@@ -42,6 +42,7 @@
+ #include "gtktextbufferprivate.h"
+ #include "gtktextiterprivate.h"
+ #include "gtktypebuiltins.h"
++#include "gtkviewport.h"
+ #include "gtkwidgetprivate.h"
+ #include "gtkwindow.h"
+ 
+@@ -77,6 +78,9 @@
+         a given context. */
+   guint32 id;
+ 
++  /* the nodes for the children far before and far after what is seen */
++  guint32 far_ids[2];
++
+   GtkAccessKitTextLayout single_text_layout;
+   GHashTable *text_view_lines;
+   GHashTable *text_view_lines_by_id;
+@@ -113,6 +117,11 @@
+       GtkAccessKitContext *parent_accesskit_ctx = GTK_ACCESSKIT_CONTEXT (parent_ctx);
+       gtk_at_context_realize (parent_ctx);
+       self->root = g_object_ref (parent_accesskit_ctx->root);
++#ifdef GDK_WINDOWING_IOS
++      /* A new element is only in the tree when its parent names it: a check
++       * button that joins a group gets one, and its parent hears nothing. */
++      gtk_accesskit_root_queue_parent (self->root, parent_accesskit_ctx->id);
++#endif
+       g_object_unref (parent_ctx);
+       g_object_unref (parent);
+     }
+@@ -133,6 +142,7 @@
+ 
+   g_clear_object (&self->root);
+   self->single_text_layout.id = 0;
++  self->far_ids[0] = self->far_ids[1] = 0;
+   g_clear_pointer (&self->single_text_layout.children, g_array_unref);
+   g_clear_pointer (&self->text_view_lines, g_hash_table_destroy);
+   g_clear_pointer (&self->text_view_lines_by_id, g_hash_table_destroy);
+@@ -688,7 +698,67 @@
+   return self->id;
+ }
+ 
++#ifdef GDK_WINDOWING_IOS
++/* What is seen of a long list or text that is scrolled, in its own coordinates;
++ * FALSE if all is */
++static gboolean
++get_visible_part (GtkAccessible   *accessible,
++                  graphene_rect_t *visible)
++{
++  GtkWidget *scrolled;
++  graphene_rect_t own;
++  int x, y, width, height;
++
++  if (!GTK_IS_WIDGET (accessible) ||
++      !gtk_accessible_get_bounds (accessible, &x, &y, &width, &height))
++    return FALSE;
++
++  /* only what the scrolling itself moves hears of it */
++  scrolled = gtk_widget_get_parent (GTK_WIDGET (accessible));
++  if (GTK_IS_VIEWPORT (scrolled))
++    scrolled = gtk_widget_get_parent (scrolled);
++  if (!GTK_IS_SCROLLED_WINDOW (scrolled) ||
++      !gtk_widget_compute_bounds (scrolled, GTK_WIDGET (accessible), visible))
++    return FALSE;
++
++  graphene_rect_init (&own, 0, 0, width, height);
++  return (height > visible->size.height || width > visible->size.width) &&
++         graphene_rect_intersection (&own, visible, visible);
++}
++
++/* With the visible part as its bounds, AccessKit leaves out the rows beyond,
++ * except for the next ones. */
+ static void
++clip_to_scrolled_window (GtkAccessible  *accessible,
++                         accesskit_node *node,
++                         accesskit_rect *bounds)
++{
++  graphene_rect_t visible;
++
++  if (GTK_IS_SCROLLED_WINDOW (accessible))
++    accesskit_node_set_clips_children (node);
++  else if (get_visible_part (accessible, &visible))
++    {
++      bounds->x0 = visible.origin.x;
++      bounds->y0 = visible.origin.y;
++      bounds->x1 = visible.origin.x + visible.size.width;
++      bounds->y1 = visible.origin.y + visible.size.height;
++      accesskit_node_set_clips_children (node);
++    }
++}
++
++static gboolean
++has_focus_inside (GtkAccessible *accessible)
++{
++  GtkRoot *root = GTK_IS_WIDGET (accessible) ? gtk_widget_get_root (GTK_WIDGET (accessible)) : NULL;
++  GtkWidget *focus = root != NULL ? gtk_root_get_focus (root) : NULL;
++
++  return focus != NULL && (focus == GTK_WIDGET (accessible) ||
++                           gtk_widget_is_ancestor (focus, GTK_WIDGET (accessible)));
++}
++#endif
++
++static void
+ set_bounds (GtkAccessible *accessible, accesskit_node *node)
+ {
+   int x, y, width, height;
+@@ -699,6 +769,10 @@
+       accesskit_affine transform;
+       accesskit_rect bounds = {0, 0, width, height};
+ 
++#ifdef GDK_WINDOWING_IOS
++      clip_to_scrolled_window (accessible, node, &bounds);
++#endif
++
+       if (GTK_IS_ROOT (accessible) && GTK_IS_NATIVE (accessible))
+         {
+           GdkSurface *surface = gtk_native_get_surface (GTK_NATIVE (accessible));
+@@ -992,7 +1066,34 @@
+   return FALSE;
+ }
+ 
++#ifdef GDK_WINDOWING_IOS
++/* names NODE after the labels in ACCESSIBLE */
+ static void
++push_labels (accesskit_node *node,
++             GtkAccessible  *accessible)
++{
++  GtkAccessible *child = gtk_accessible_get_first_accessible_child (accessible);
++
++  while (child)
++    {
++      GtkAccessible *next = gtk_accessible_get_next_accessible_sibling (child);
++      GtkATContext *ctx = gtk_accessible_get_at_context (child);
++
++      if (gtk_at_context_get_accessible_role (ctx) == GTK_ACCESSIBLE_ROLE_LABEL)
++        {
++          gtk_at_context_realize (ctx);
++          accesskit_node_push_labelled_by (node, GTK_ACCESSKIT_CONTEXT (ctx)->id);
++        }
++      else
++        push_labels (node, child);
++      g_object_unref (ctx);
++      g_object_unref (child);
++      child = next;
++    }
++}
++#endif
++
++static void
+ set_bounds_from_pango (accesskit_node *node,
+                        PangoRectangle *pango_rect,
+                        double          offset_x,
+@@ -1119,14 +1220,13 @@
+                   int *log_widths = g_new0 (int, item->num_chars);
+                   GArray *char_lengths =
+                     g_array_new (FALSE, FALSE, sizeof (uint8_t));
+-                  GArray *word_lengths =
++                  GArray *word_starts =
+                     g_array_new (FALSE, FALSE, sizeof (uint8_t));
+                   GArray *char_positions =
+                     g_array_new (FALSE, FALSE, sizeof (float));
+                   GArray *char_widths =
+                     g_array_new (FALSE, FALSE, sizeof (float));
+                   guint run_start_usv_offset = usv_offset;
+-                  guint last_word_start_char_offset = 0;
+                   guint char_count = 0;
+                   float char_pos = 0.0f;
+ 
+@@ -1193,14 +1293,11 @@
+                         {
+                           float width = 0.0f;
+ 
+-                          if (log_attrs[usv_offset].is_word_start &&
+-                              (char_count > last_word_start_char_offset))
++                          if (log_attrs[usv_offset].is_word_start && char_count <= G_MAXUINT8)
+                             {
+-                              uint8_t word_len =
+-                                char_count - last_word_start_char_offset;
++                              uint8_t word_start = char_count;
+ 
+-                              g_array_append_val (word_lengths, word_len);
+-                              last_word_start_char_offset = char_count;
++                              g_array_append_val (word_starts, word_start);
+                             }
+ 
+                           do
+@@ -1224,22 +1321,14 @@
+                       char_count++;
+                     }
+ 
+-                  if (char_count > last_word_start_char_offset)
+-                    {
+-                      uint8_t word_len =
+-                        char_count - last_word_start_char_offset;
+-
+-                      g_array_append_val (word_lengths, word_len);
+-                    }
+-
+                   accesskit_node_set_character_lengths (node,
+                                                         char_lengths->len,
+                                                         (uint8_t *) char_lengths->data);
+                   g_array_unref (char_lengths);
+-                  accesskit_node_set_word_lengths (node,
+-                                                   word_lengths->len,
+-                                                   (uint8_t *) word_lengths->data);
+-                  g_array_unref (word_lengths);
++                  accesskit_node_set_word_starts (node,
++                                                  word_starts->len,
++                                                  (uint8_t *) word_starts->data);
++                  g_array_unref (word_starts);
+                   accesskit_node_set_character_positions (node,
+                                                           char_positions->len,
+                                                           (float *) char_positions->data);
+@@ -1306,7 +1395,6 @@
+               accesskit_node_set_text_direction (node, dir);
+ 
+               accesskit_node_set_character_lengths (node, char_count, &char_len);
+-              accesskit_node_set_word_lengths (node, 1, &char_count);
+               accesskit_node_set_character_positions (node, char_count, &coord);
+               accesskit_node_set_character_widths (node, char_count, &coord);
+ 
+@@ -1499,6 +1587,44 @@
+   return TRUE;
+ }
+ 
++#ifdef GDK_WINDOWING_IOS
++typedef struct {
++  guint32 id;
++  gboolean placed;
++  int top, bottom;
++} OrderedChild;
++
++/* VoiceOver reads the children in their order, but a window has its title bar
++ * after its content, as others have what they draw above. So a child comes
++ * before all that is entirely below it; where two are beside or over each
++ * other, their own order stays. */
++static void
++add_in_order (GArray        *order,
++              GtkAccessible *child,
++              guint32        id)
++{
++  OrderedChild item = { id, FALSE, 0, 0 };
++  int x, y, width, height;
++  guint i = order->len;
++
++  if (gtk_accessible_get_bounds (child, &x, &y, &width, &height) && width > 0 && height > 0)
++    {
++      item.placed = TRUE;
++      item.top = y;
++      item.bottom = y + height;
++      while (i > 0)
++        {
++          OrderedChild *before = &g_array_index (order, OrderedChild, i - 1);
++
++          if (!before->placed || before->top < item.bottom)
++            break;
++          i--;
++        }
++    }
++  g_array_insert_val (order, i, item);
++}
++#endif
++
+ void
+ gtk_accesskit_context_add_to_update (GtkAccessKitContext   *self,
+                                      accesskit_tree_update *update)
+@@ -1531,7 +1657,13 @@
+    * to stay valid as long as the widget's set of enabled actions doesn't
+    * change between the two calls.
+    */
++#ifdef GDK_WINDOWING_IOS
++  /* VoiceOver takes a widget with actions for one element, and would not see
++   * what is in a window; and it would read out names as "window.close" */
++  if (FALSE)
++#else
+   if (GTK_IS_WIDGET (accessible))
++#endif
+     {
+       GtkWidget *widget = GTK_WIDGET (accessible);
+       GtkWidget *parent = gtk_widget_get_parent (widget);
+@@ -1571,6 +1703,19 @@
+ 
+   set_bounds (accessible, node);
+ 
++#ifdef GDK_WINDOWING_IOS
++  /* AccessKit looks at each child again and again, for each row that is seen.
++   * With 1000 of them VoiceOver waits, and iOS loses keys. So those that are
++   * more than a page away are in two hidden groups, and cost nothing. */
++  accesskit_node *far_nodes[2] = { NULL, NULL };
++  graphene_rect_t near;
++  gboolean clipped = get_visible_part (accessible, &near), passed = FALSE;
++  GArray *order = g_array_new (FALSE, FALSE, sizeof (OrderedChild));
++
++  if (clipped)
++    graphene_rect_inset (&near, -near.size.width, -near.size.height);
++#endif
++
+   while (child)
+     {
+       GtkATContext *child_ctx = gtk_accessible_get_at_context (child);
+@@ -1578,12 +1723,48 @@
+       GtkAccessible *next = gtk_accessible_get_next_accessible_sibling (child);
+ 
+       g_assert (gtk_at_context_is_realized (child_ctx));
++#ifdef GDK_WINDOWING_IOS
++      int x, y, width, height;
++
++      if (clipped && gtk_accessible_get_bounds (child, &x, &y, &width, &height) &&
++          !graphene_rect_intersection (&near, &GRAPHENE_RECT_INIT (x, y, width, height), NULL) &&
++          !has_focus_inside (child))
++        {
++          if (far_nodes[passed] == NULL)
++            {
++              if (self->far_ids[passed] == 0)
++                self->far_ids[passed] = gtk_accesskit_root_new_id (self->root);
++              far_nodes[passed] = accesskit_node_new (ACCESSKIT_ROLE_GENERIC_CONTAINER);
++              accesskit_node_set_hidden (far_nodes[passed]);
++              accesskit_node_push_child (node, self->far_ids[passed]);
++            }
++          accesskit_node_push_child (far_nodes[passed], child_accesskit_ctx->id);
++        }
++      else
++        {
++          passed = TRUE;
++          if (clipped)
++            accesskit_node_push_child (node, child_accesskit_ctx->id);
++          else
++            add_in_order (order, child, child_accesskit_ctx->id);
++        }
++#else
+       accesskit_node_push_child (node, child_accesskit_ctx->id);
++#endif
+       g_object_unref (child_ctx);
+       g_object_unref (child);
+       child = next;
+     }
+ 
++#ifdef GDK_WINDOWING_IOS
++  for (guint i = 0; i < order->len; i++)
++    accesskit_node_push_child (node, g_array_index (order, OrderedChild, i).id);
++  g_array_unref (order);
++  for (int i = 0; i < 2; i++)
++    if (far_nodes[i] != NULL)
++      accesskit_tree_update_push_node (update, self->far_ids[i], far_nodes[i]);
++#endif
++
+   set_flag_from_state (ctx, GTK_ACCESSIBLE_STATE_BUSY,
+                        accesskit_node_set_busy, node);
+   set_flag_from_state (ctx, GTK_ACCESSIBLE_STATE_DISABLED,
+@@ -1792,30 +1973,61 @@
+       if (GTK_IS_WIDGET (accessible))
+         {
+           tooltip_text = gtk_widget_get_tooltip_text (GTK_WIDGET (accessible));
++#ifdef GDK_WINDOWING_IOS
++          /* a text field is known by its hint, as those of iOS */
++          if (!tooltip_text && gtk_at_context_has_accessible_property (ctx, GTK_ACCESSIBLE_PROPERTY_PLACEHOLDER))
++            tooltip_text = gtk_string_accessible_value_get (gtk_at_context_get_accessible_property (ctx, GTK_ACCESSIBLE_PROPERTY_PLACEHOLDER));
++#endif
+           if (tooltip_text)
+             accesskit_node_set_label (node, tooltip_text);
+         }
+       else
+         tooltip_text = NULL;
+ 
++#ifdef GDK_WINDOWING_IOS
++      /* VoiceOver reads a row as one element, by the labels in it */
++      if (!tooltip_text)
++        switch ((int) gtk_at_context_get_accessible_role (ctx))
++          {
++          case GTK_ACCESSIBLE_ROLE_LIST_ITEM:
++          case GTK_ACCESSIBLE_ROLE_OPTION:
++          case GTK_ACCESSIBLE_ROLE_ROW:
++          case GTK_ACCESSIBLE_ROLE_TREE_ITEM:
++            push_labels (node, accessible);
++            break;
++          default:
++            break;
++          }
++#endif
++
+       if (!tooltip_text && gtk_at_context_is_nested_button (ctx))
+         {
+           GtkAccessible *parent = gtk_accessible_get_accessible_parent (accessible);
+           GtkATContext *parent_ctx = gtk_accessible_get_at_context (parent);
+ 
+           gtk_at_context_realize (parent_ctx);
+-          accesskit_node_push_labelled_by (node, GTK_ACCESSKIT_CONTEXT (parent_ctx)->id);
++          if (gtk_at_context_has_accessible_property (parent_ctx, GTK_ACCESSIBLE_PROPERTY_LABEL) ||
++              gtk_at_context_has_accessible_relation (parent_ctx, GTK_ACCESSIBLE_RELATION_LABELLED_BY) ||
++              (GTK_IS_WIDGET (parent) && gtk_widget_get_tooltip_text (GTK_WIDGET (parent)) != NULL))
++            accesskit_node_push_labelled_by (node, GTK_ACCESSKIT_CONTEXT (parent_ctx)->id);
+           g_object_unref (parent_ctx);
+           g_object_unref (parent);
+         }
+     }
+ 
+-  if (GTK_IS_LABEL (accessible))
++  if (GTK_IS_LABEL (accessible) && GTK_IS_TEXT (gtk_widget_get_parent (GTK_WIDGET (accessible))))
+     {
++      /* the placeholder of an entry is not a part of its text */
++    }
++  else if (GTK_IS_LABEL (accessible))
++    {
+       GtkLabel *label = GTK_LABEL (accessible);
+       PangoLayout *layout = gtk_label_get_layout (label);
+       float x, y;
+ 
++      /* the label of a menu item is presentation, but names the item */
++      if (!gtk_at_context_has_accessible_property (ctx, GTK_ACCESSIBLE_PROPERTY_LABEL))
++        accesskit_node_set_label (node, gtk_label_get_text (label));
+       gtk_label_get_layout_location (label, &x, &y);
+       add_single_text_layout (self, update, node, layout, x, y);
+     }
+--- a/gtk/a11y/gtkaccesskitroot.c
++++ b/gtk/a11y/gtkaccesskitroot.c
+@@ -30,6 +30,11 @@
+ #include "win32/gdkwin32.h"
+ #elif defined(GDK_WINDOWING_MACOS)
+ #include "macos/gdkmacos.h"
++#elif defined(GDK_WINDOWING_IOS)
++#include "ios/gdkiossurface-private.h"
++#include "ios/gdkiostextinput-private.h"
++#include "gtkeditable.h"
++#include "gtkimcontextiosprivate.h"
+ #endif
+ 
+ #include <accesskit.h>
+@@ -45,11 +50,18 @@
+   GArray *update_queue;
+   gboolean did_initial_update;
+   gboolean requested_initial_tree;
++#ifdef GDK_WINDOWING_IOS
++  gboolean building; /* an update */
++#endif
+ 
+ #if defined(GDK_WINDOWING_WIN32)
+   accesskit_windows_subclassing_adapter *adapter;
+ #elif defined(GDK_WINDOWING_MACOS)
+   accesskit_macos_subclassing_adapter *adapter;
++#elif defined(GDK_WINDOWING_IOS)
++  accesskit_ios_subclassing_adapter *adapter;
++  guint32 text_input_id; /* what is typed into, 0 for none */
++  GdkRectangle text_input_area;
+ #elif defined(GDK_WINDOWING_WAYLAND) || defined(GDK_WINDOWING_X11)
+   accesskit_unix_adapter *adapter;
+ #endif
+@@ -78,6 +90,9 @@
+   g_clear_pointer (&self->adapter, accesskit_windows_subclassing_adapter_free);
+ #elif defined(GDK_WINDOWING_MACOS)
+   g_clear_pointer (&self->adapter, accesskit_macos_subclassing_adapter_free);
++#elif defined(GDK_WINDOWING_IOS)
++  _gdk_ios_text_input_clear_adapter (self->adapter);
++  g_clear_pointer (&self->adapter, accesskit_ios_subclassing_adapter_free);
+ #elif defined(GDK_WINDOWING_WAYLAND) || defined(GDK_WINDOWING_X11)
+   g_clear_pointer (&self->adapter, accesskit_unix_adapter_free);
+ #endif
+@@ -213,13 +228,13 @@
+   gtk_at_context_realize (root_ctx);
+   add_subtree_to_update (self, update, root);
+   root_id = gtk_accesskit_context_get_id (GTK_ACCESSKIT_CONTEXT (root_ctx));
+-  accesskit_tree_update_set_tree (update, accesskit_tree_new (root_id));
++  accesskit_tree_update_set_tree_info (update, accesskit_tree_info_new (root_id));
+   g_object_unref (root_ctx);
+ 
+   return update;
+ }
+ 
+-#if defined(GDK_WINDOWING_WIN32) || defined(GDK_WINDOWING_MACOS)
++#if defined(GDK_WINDOWING_WIN32) || defined(GDK_WINDOWING_MACOS) || defined(GDK_WINDOWING_IOS)
+ static accesskit_tree_update *
+ request_initial_tree_main_thread (void *data)
+ {
+@@ -246,6 +261,12 @@
+                                                           factory, self);
+   if (events)
+     accesskit_macos_queued_events_raise (events);
++#elif defined(GDK_WINDOWING_IOS)
++  accesskit_ios_queued_events *events =
++    accesskit_ios_subclassing_adapter_update_if_active (self->adapter,
++                                                        factory, self);
++  if (events)
++    accesskit_ios_queued_events_raise (events);
+ #elif defined(GDK_WINDOWING_WAYLAND) || defined(GDK_WINDOWING_X11)
+   accesskit_unix_adapter_update_if_active (self->adapter, factory, self);
+ #endif
+@@ -284,9 +305,9 @@
+ {
+   DoActionData *data = data_generic;
+ 
+-  if (data->request->target == (data->request->target & 0xffffffff))
++  if (data->request->target_node == (data->request->target_node & 0xffffffff))
+     {
+-      guint id = data->request->target & 0xffffffff;
++      guint id = data->request->target_node & 0xffffffff;
+       GtkAccessKitContext *accesskit_ctx =
+         g_hash_table_lookup (data->root->contexts, GUINT_TO_POINTER (id));
+ 
+@@ -310,7 +331,7 @@
+   g_idle_add_once (do_action_main_thread, main_thread_data);
+ }
+ 
+-#if defined(GDK_WINDOWING_WAYLAND) || defined(GDK_WINDOWING_X11)
++#if defined(GDK_WINDOWING_WAYLAND) || defined(GDK_WINDOWING_X11) || defined(GDK_WINDOWING_IOS)
+ static void
+ add_context_to_unrealize_queue (gpointer key,
+                                 gpointer value,
+@@ -355,7 +376,7 @@
+ gtk_accesskit_root_constructed (GObject *gobject)
+ {
+   GtkAccessKitRoot *self = GTK_ACCESSKIT_ROOT (gobject);
+-#if defined(GDK_WINDOWING_WIN32) || defined(GDK_WINDOWING_MACOS)
++#if defined(GDK_WINDOWING_WIN32) || defined(GDK_WINDOWING_MACOS) || defined(GDK_WINDOWING_IOS)
+   GdkSurface *surface = gtk_native_get_surface (GTK_NATIVE (self->root_widget));
+ #endif
+ #if defined(GDK_WINDOWING_MACOS)
+@@ -376,6 +397,13 @@
+     accesskit_macos_subclassing_adapter_for_window (window,
+                                                     request_initial_tree_main_thread,
+                                                     self, do_action, self);
++#elif defined(GDK_WINDOWING_IOS)
++  _gdk_ios_surface_attach_layer (GDK_IOS_SURFACE (surface));
++  self->adapter =
++    accesskit_ios_subclassing_adapter_new (GDK_IOS_SURFACE (surface)->view,
++                                           request_initial_tree_main_thread,
++                                           self, do_action, self,
++                                           deactivate_accessibility, self);
+ #elif defined(GDK_WINDOWING_WAYLAND) || defined(GDK_WINDOWING_X11)
+   self->adapter =
+     accesskit_unix_adapter_new (request_initial_tree_other_thread, self,
+@@ -525,6 +553,9 @@
+   GtkAccessKitRoot *self = data;
+   accesskit_tree_update *update = new_tree_update (self);
+ 
++#ifdef GDK_WINDOWING_IOS
++  self->building = TRUE;
++#endif
+   while (self->update_queue)
+     {
+       GArray *current_queue = self->update_queue;
+@@ -543,6 +574,9 @@
+ 
+       g_array_unref (current_queue);
+     }
++#ifdef GDK_WINDOWING_IOS
++  self->building = FALSE;
++#endif
+ 
+   return update;
+ }
+@@ -560,7 +594,70 @@
+   queue_tree_update (self);
+ }
+ 
++#ifdef GDK_WINDOWING_IOS
++/* While an update is built, the parent is in it already, and may not be twice */
+ void
++gtk_accesskit_root_queue_parent (GtkAccessKitRoot *self,
++                                 guint32           id)
++{
++  if (!self->building)
++    gtk_accesskit_root_queue_update (self, id, FALSE);
++}
++
++/* VoiceOver reads, moves in and types into the text of the view that has the
++ * keyboard. AccessKit has to know to which node it belongs. */
++static void
++update_text_input (GtkAccessKitRoot *self)
++{
++  GtkWidget *widget = gtk_im_context_ios_get_active_widget ();
++  GtkWidget *root = GTK_WIDGET (self->root_widget), *text = widget;
++  GtkATContext *ctx = NULL;
++  graphene_rect_t bounds;
++  GdkRectangle area = { 0, 0, 0, 0 };
++  guint32 id = 0;
++  double x, y;
++
++  /* a GtkText in an entry has no element of its own */
++  if (GTK_IS_TEXT (widget))
++    for (GtkWidget *parent = gtk_widget_get_parent (widget); parent != NULL; parent = gtk_widget_get_parent (parent))
++      if (GTK_IS_EDITABLE (parent))
++        {
++          text = parent;
++          break;
++        }
++
++  if (self->did_initial_update && text != NULL && GTK_WIDGET (gtk_widget_get_root (text)) == root &&
++      gtk_widget_compute_bounds (text, root, &bounds))
++    {
++      ctx = gtk_accessible_get_at_context (GTK_ACCESSIBLE (text));
++      if (GTK_IS_ACCESSKIT_CONTEXT (ctx) && gtk_at_context_is_realized (ctx))
++        id = gtk_accesskit_context_get_id (GTK_ACCESSKIT_CONTEXT (ctx));
++      g_clear_object (&ctx);
++      gtk_native_get_surface_transform (GTK_NATIVE (root), &x, &y);
++      area = (GdkRectangle) { bounds.origin.x + x, bounds.origin.y + y, bounds.size.width, bounds.size.height };
++    }
++
++  if (id == self->text_input_id && gdk_rectangle_equal (&area, &self->text_input_area))
++    return;
++
++  if (id != 0)
++    {
++      gpointer view = _gdk_ios_text_input_set_adapter (self->adapter, gtk_native_get_surface (GTK_NATIVE (root)), &area);
++
++      if (view != NULL)
++        accesskit_ios_subclassing_adapter_set_text_input_view (self->adapter, view, id, ACCESSKIT_TREE_ID_ROOT);
++    }
++  else
++    {
++      accesskit_ios_subclassing_adapter_clear_text_input_view (self->adapter);
++      _gdk_ios_text_input_clear_adapter (self->adapter);
++    }
++  self->text_input_id = id;
++  self->text_input_area = area;
++}
++#endif
++
++void
+ gtk_accesskit_root_update_tree (GtkAccessKitRoot *self)
+ {
+   if (self->did_initial_update)
+@@ -573,6 +670,9 @@
+       update_if_active (self, build_full_update);
+       self->did_initial_update = TRUE;
+     }
++#ifdef GDK_WINDOWING_IOS
++  update_text_input (self);
++#endif
+ }
+ 
+ void
+--- a/gtk/a11y/gtkaccesskitrootprivate.h
++++ b/gtk/a11y/gtkaccesskitrootprivate.h
+@@ -48,6 +48,10 @@
+ gtk_accesskit_root_queue_update (GtkAccessKitRoot *self,
+                                  guint32           id,
+                                  gboolean          force_to_end);
++#ifdef GDK_WINDOWING_IOS
++void              gtk_accesskit_root_queue_parent (GtkAccessKitRoot *self,
++                                                   guint32           id);
++#endif
+ 
+ void
+ gtk_accesskit_root_update_tree (GtkAccessKitRoot *self);
+--- a/gtk/compose/meson.build
++++ b/gtk/compose/meson.build
+@@ -4,4 +4,5 @@
+   include_directories: [confinc, gtkinc],
+   dependencies: libgtk_private_dep,
+   install: false,
++  build_by_default: not os_ios,
+ )
+--- a/gtk/deprecated/gtkshow.c
++++ b/gtk/deprecated/gtkshow.c
+@@ -23,6 +23,7 @@
+ #include <gdk/gdk.h>
+ 
+ #include "gtkshow.h"
++#include "gtkprivate.h"
+ #include "gtkwindowprivate.h"
+ #include "gtkalertdialog.h"
+ #include <glib/gi18n-lib.h>
+@@ -221,6 +222,15 @@
+   else
+     g_task_return_error (task, err);
+   g_object_unref (task);
++#elif defined (GDK_WINDOWING_IOS)
++  GTask *task;
++
++  g_return_if_fail (parent == NULL || GTK_IS_WINDOW (parent));
++  g_return_if_fail (uri != NULL);
++
++  task = g_task_new (parent, cancellable, callback, user_data);
++  g_task_set_source_tag (task, gtk_show_uri_full);
++  gtk_ios_show_uri (uri, task);
+ #else
+   GtkShowUriData *data;
+   GdkAppLaunchContext *context;
+--- a/gtk/gtkcolorpicker.c
++++ b/gtk/gtkcolorpicker.c
+@@ -22,7 +22,7 @@
+ #include "gtkcolorpickershellprivate.h"
+ #include "gtkcolorpickerkwinprivate.h"
+ 
+-#ifdef __APPLE__
++#ifdef GDK_WINDOWING_MACOS
+ #include "gtkcolorpickerquartzprivate.h"
+ #endif
+ 
+@@ -69,7 +69,7 @@
+     picker = gtk_color_picker_shell_new ();
+   if (!picker)
+     picker = gtk_color_picker_kwin_new ();
+-#elif defined (__APPLE__)
++#elif defined (GDK_WINDOWING_MACOS)
+   if (!picker)
+     picker = gtk_color_picker_quartz_new ();
+ #elif defined (G_OS_WIN32)
+--- a/gtk/gtkdragsource.c
++++ b/gtk/gtkdragsource.c
+@@ -301,6 +301,11 @@
+   if (!gtk_gesture_is_recognized (gesture))
+     return;
+ 
++#ifdef GDK_WINDOWING_IOS
++  /* iOS says when, see gtk_drag_source_lift () */
++  return;
++#endif
++
+   gtk_gesture_get_point (gesture, sequence, &x, &y);
+ 
+   widget = gtk_event_controller_get_widget (GTK_EVENT_CONTROLLER (gesture));
+@@ -581,6 +586,11 @@
+ 
+   widget = gtk_event_controller_get_widget (GTK_EVENT_CONTROLLER (source));
+   device = gtk_gesture_get_device (GTK_GESTURE (source));
++#ifdef GDK_WINDOWING_IOS
++  /* another gesture may have the touch by now */
++  if (device == NULL)
++    device = gdk_seat_get_pointer (gdk_display_get_default_seat (gtk_widget_get_display (widget)));
++#endif
+   seat = gdk_device_get_seat (device);
+ 
+   if (device == gdk_seat_get_keyboard (seat))
+@@ -843,3 +853,24 @@
+   return (ABS (current_x - start_x) > drag_threshold ||
+           ABS (current_y - start_y) > drag_threshold);
+ }
++
++#ifdef GDK_WINDOWING_IOS
++/* Begins the drag that iOS has recognized. PAINTABLE is the icon that the
++ * program gave, or NULL. */
++gboolean
++gtk_drag_source_lift (GtkDragSource  *source,
++                      double          x,
++                      double          y,
++                      GdkPaintable  **paintable)
++{
++  if (source->drag != NULL)
++    return FALSE;
++
++  source->start_x = x;
++  source->start_y = y;
++  gtk_drag_source_drag_begin (source);
++  *paintable = source->paintable != NULL ? g_object_ref (source->paintable) : NULL;
++
++  return source->drag != NULL;
++}
++#endif
+--- a/gtk/gtkdragsourceprivate.h
++++ b/gtk/gtkdragsourceprivate.h
+@@ -27,5 +27,10 @@
+                                           double     current_x,
+                                           double     current_y);
+ 
++gboolean gtk_drag_source_lift (GtkDragSource  *source,
++                               double          x,
++                               double          y,
++                               GdkPaintable  **paintable);
++
+ G_END_DECLS
+ 
+--- a/gtk/gtkfilechoosernative.c
++++ b/gtk/gtkfilechoosernative.c
+@@ -196,6 +196,7 @@
+   MODE_WIN32,
+   MODE_QUARTZ,
+   MODE_ANDROID,
++  MODE_IOS,
+   MODE_PORTAL,
+ };
+ 
+@@ -688,6 +689,7 @@
+     case MODE_WIN32:
+     case MODE_QUARTZ:
+     case MODE_ANDROID:
++    case MODE_IOS:
+       {
+         GListStore *store;
+         GSList *l;
+@@ -727,6 +729,11 @@
+     self->mode = MODE_ANDROID;
+ #endif
+ 
++#ifdef GDK_WINDOWING_IOS
++  if (gtk_file_chooser_native_ios_show (self))
++    self->mode = MODE_IOS;
++#endif
++
+   if (self->mode == MODE_FALLBACK &&
+       gtk_file_chooser_native_portal_show (self))
+     self->mode = MODE_PORTAL;
+@@ -758,6 +765,11 @@
+     case MODE_ANDROID:
+ #ifdef GDK_WINDOWING_ANDROID
+       gtk_file_chooser_native_android_hide (self);
++#endif
++      break;
++    case MODE_IOS:
++#ifdef GDK_WINDOWING_IOS
++      gtk_file_chooser_native_ios_hide (self);
+ #endif
+       break;
+     case MODE_PORTAL:
+--- a/gtk/gtkfilechoosernativeprivate.h
++++ b/gtk/gtkfilechoosernativeprivate.h
+@@ -63,6 +63,9 @@
+ gboolean gtk_file_chooser_native_android_show (GtkFileChooserNative *self);
+ void gtk_file_chooser_native_android_hide (GtkFileChooserNative *self);
+ 
++gboolean gtk_file_chooser_native_ios_show (GtkFileChooserNative *self);
++void gtk_file_chooser_native_ios_hide (GtkFileChooserNative *self);
++
+ gboolean gtk_file_chooser_native_portal_show (GtkFileChooserNative *self);
+ void gtk_file_chooser_native_portal_hide (GtkFileChooserNative *self);
+ 
+--- a/gtk/gtkfilechooserwidget.c
++++ b/gtk/gtkfilechooserwidget.c
+@@ -725,6 +725,13 @@
+   GtkWindow *parent = get_toplevel (GTK_WIDGET (impl));
+   GtkAlertDialog *dialog;
+ 
++#ifdef GDK_WINDOWING_IOS
++  /* It also stands behind the dialog of iOS, where nobody sees it. It cannot
++   * read the folder of a file that the person chose, only the file. */
++  if (!gtk_widget_get_mapped (GTK_WIDGET (impl)))
++    return;
++#endif
++
+   dialog = gtk_alert_dialog_new ("%s", msg);
+   gtk_alert_dialog_set_detail (dialog, detail);
+   gtk_alert_dialog_show (dialog, parent);
+--- a/gtk/gtkimmodule.c
++++ b/gtk/gtkimmodule.c
+@@ -62,6 +62,10 @@
+ #include "gtkimcontextquartzprivate.h"
+ #endif
+ 
++#ifdef GDK_WINDOWING_IOS
++#include "gtkimcontextiosprivate.h"
++#endif
++
+ #ifdef GDK_WINDOWING_ANDROID
+ #include "gtkimcontextandroidprivate.h"
+ #endif
+@@ -143,6 +147,13 @@
+     return FALSE;
+ #endif
+ 
++  if (g_strcmp0 (context_id, "ios") == 0)
++#ifdef GDK_WINDOWING_IOS
++    return TRUE;
++#else
++    return FALSE;
++#endif
++
+   if (g_strcmp0 (context_id, "android") == 0)
+ #ifdef GDK_WINDOWING_ANDROID
+     return GDK_IS_ANDROID_DISPLAY (display);
+@@ -295,6 +306,9 @@
+ #endif
+ #ifdef GDK_WINDOWING_MACOS
+   g_type_ensure (gtk_im_context_quartz_get_type ());
++#endif
++#ifdef GDK_WINDOWING_IOS
++  g_type_ensure (gtk_im_context_ios_get_type ());
+ #endif
+ #ifdef GDK_WINDOWING_ANDROID
+   g_type_ensure (gtk_im_context_android_get_type ());
+--- a/gtk/gtklabel.c
++++ b/gtk/gtklabel.c
+@@ -3223,6 +3223,12 @@
+                                       self->text,
+                                       -1);
+     }
++#ifdef GDK_WINDOWING_IOS
++  /* the label in a button may have no name itself, but names the button */
++  gtk_accessible_text_update_contents (GTK_ACCESSIBLE_TEXT (self),
++                                       GTK_ACCESSIBLE_TEXT_CONTENT_CHANGE_INSERT,
++                                       0, g_utf8_strlen (self->text, -1));
++#endif
+ 
+   gtk_label_select_region_index (self, 0, 0);
+ }
+--- a/gtk/gtkmain.c
++++ b/gtk/gtkmain.c
+@@ -735,6 +735,10 @@
+ GtkTextDirection
+ gtk_get_locale_direction (void)
+ {
++#ifdef GDK_WINDOWING_IOS
++  return gtk_ios_get_locale_direction ();
++#endif
++
+   PangoLanguage *language;
+   const PangoScript *scripts;
+   int n_scripts;
+--- a/gtk/gtkmediacontrols.c
++++ b/gtk/gtkmediacontrols.c
+@@ -23,6 +23,9 @@
+ 
+ #include "gtkadjustment.h"
+ #include "gtkbutton.h"
++#ifdef GDK_WINDOWING_IOS
++#include "gtkbox.h"
++#endif
+ #include <glib/gi18n-lib.h>
+ #include "gtklabel.h"
+ #include "gtkwidgetprivate.h"
+@@ -56,6 +59,9 @@
+   GtkWidget *seek_scale;
+   GtkWidget *duration_label;
+   GtkWidget *volume_button;
++#ifdef GDK_WINDOWING_IOS
++  GtkWidget *mute_button; /* in the place of volume_button */
++#endif
+ };
+ 
+ enum
+@@ -172,7 +178,32 @@
+                                 !gtk_media_stream_get_playing (controls->stream));
+ }
+ 
++#ifdef GDK_WINDOWING_IOS
++static gboolean
++is_silent (GtkMediaStream *stream)
++{
++  return gtk_media_stream_get_muted (stream) || gtk_media_stream_get_volume (stream) == 0;
++}
++
+ static void
++mute_button_clicked (GtkWidget        *button,
++                     GtkMediaControls *controls)
++{
++  if (controls->stream == NULL)
++    return;
++
++  if (!is_silent (controls->stream))
++    {
++      gtk_media_stream_set_muted (controls->stream, TRUE);
++      return;
++    }
++  if (gtk_media_stream_get_volume (controls->stream) == 0)
++    gtk_media_stream_set_volume (controls->stream, 1);
++  gtk_media_stream_set_muted (controls->stream, FALSE);
++}
++#endif
++
++static void
+ gtk_media_controls_measure (GtkWidget      *widget,
+                             GtkOrientation  orientation,
+                             int             for_size,
+@@ -304,6 +335,16 @@
+ gtk_media_controls_init (GtkMediaControls *controls)
+ {
+   gtk_widget_init_template (GTK_WIDGET (controls));
++#ifdef GDK_WINDOWING_IOS
++  /* The buttons of the phone set the volume; the speaker mutes, as in the
++   * players of iOS. */
++  gtk_widget_set_visible (controls->volume_button, FALSE);
++  controls->mute_button = gtk_button_new ();
++  gtk_button_set_has_frame (GTK_BUTTON (controls->mute_button), FALSE);
++  gtk_widget_set_valign (controls->mute_button, GTK_ALIGN_CENTER);
++  g_signal_connect (controls->mute_button, "clicked", G_CALLBACK (mute_button_clicked), controls);
++  gtk_box_append (GTK_BOX (controls->box), controls->mute_button);
++#endif
+ }
+ 
+ /**
+@@ -437,9 +478,25 @@
+   gtk_widget_set_sensitive (controls->seek_scale, seekable);
+ }
+ 
++#ifdef GDK_WINDOWING_IOS
+ static void
+ update_volume (GtkMediaControls *controls)
+ {
++  gboolean silent = controls->stream != NULL && is_silent (controls->stream);
++
++  gtk_button_set_icon_name (GTK_BUTTON (controls->mute_button),
++                            silent ? "audio-volume-muted-symbolic" : "audio-volume-high-symbolic");
++  gtk_widget_set_tooltip_text (controls->mute_button,
++                               silent ? C_("media controls tooltip", "Unmute")
++                                      : C_("media controls tooltip", "Mute"));
++  gtk_widget_set_sensitive (controls->mute_button,
++                            controls->stream == NULL ||
++                            gtk_media_stream_has_audio (controls->stream));
++}
++#else
++static void
++update_volume (GtkMediaControls *controls)
++{
+   double volume;
+ 
+   if (controls->stream == NULL)
+@@ -455,6 +512,8 @@
+                             controls->stream == NULL ||
+                             gtk_media_stream_has_audio (controls->stream));
+ }
++
++#endif
+ 
+ static void
+ update_all (GtkMediaControls *controls)
+--- a/gtk/gtkmediafile.c
++++ b/gtk/gtkmediafile.c
+@@ -26,6 +26,9 @@
+ #include <glib/gi18n-lib.h>
+ #include "gtkmodulesprivate.h"
+ #include "gtknomediafileprivate.h"
++#ifdef GDK_WINDOWING_IOS
++#include "gtkiosmediafileprivate.h"
++#endif
+ #ifdef HAVE_GSTREAMER
+ #include "media/gtkgstmediafileprivate.h"
+ #endif
+@@ -191,6 +194,10 @@
+   GIOExtensionPoint *ep;
+ 
+   g_type_ensure (GTK_TYPE_NO_MEDIA_FILE);
++
++#ifdef GDK_WINDOWING_IOS
++  g_type_ensure (GTK_TYPE_IOS_MEDIA_FILE);
++#endif
+ 
+ #ifdef HAVE_MEDIA_GSTREAMER
+   g_type_ensure (GTK_TYPE_GST_MEDIA_FILE);
+--- a/gtk/gtkmodelbutton.c
++++ b/gtk/gtkmodelbutton.c
+@@ -1508,7 +1508,9 @@
+   if (gtk_widget_get_focus_on_click (widget) && !gtk_widget_has_focus (widget))
+     gtk_widget_grab_focus (widget);
+ 
+-  gtk_gesture_set_state (GTK_GESTURE (gesture), GTK_EVENT_SEQUENCE_CLAIMED);
++  /* a claim ends the gestures around it: a finger could not scroll the menu */
++  if (gtk_gesture_single_get_current_sequence (GTK_GESTURE_SINGLE (gesture)) == NULL)
++    gtk_gesture_set_state (GTK_GESTURE (gesture), GTK_EVENT_SEQUENCE_CLAIMED);
+ }
+ 
+ static void
+@@ -1518,6 +1520,7 @@
+                   double           y,
+                   GtkWidget       *widget)
+ {
++  gtk_gesture_set_state (GTK_GESTURE (gesture), GTK_EVENT_SEQUENCE_CLAIMED);
+   if (gtk_widget_contains (widget, x, y))
+     g_signal_emit (widget, signals[SIGNAL_CLICKED], 0);
+ }
+--- a/gtk/gtknative.c
++++ b/gtk/gtknative.c
+@@ -28,6 +28,7 @@
+ #include "gtkcssnodeprivate.h"
+ #include "gtkcssshadowvalueprivate.h"
+ #include "gtknativeprivate.h"
++#include "gtkprivate.h"
+ #include "gtkwidgetprivate.h"
+ 
+ #include "inspector/window.h"
+@@ -182,6 +183,9 @@
+                                            widget->priv->render_node);
+ 
+       gsk_renderer_render (renderer, root, region);
++#ifdef GDK_WINDOWING_IOS
++      gtk_ios_window_drawn (widget, root);
++#endif
+ 
+       gsk_render_node_unref (root);
+ 
+--- a/gtk/gtkprintdialog.c
++++ b/gtk/gtkprintdialog.c
+@@ -20,6 +20,9 @@
+ #include "config.h"
+ 
+ #include "gtkprintdialog.h"
++#ifdef GDK_WINDOWING_IOS
++#include "gtkprintios-private.h"
++#endif
+ 
+ #include "gtkwindowprivate.h"
+ #include "gtkdialogerror.h"
+@@ -1490,6 +1493,23 @@
+   g_task_set_check_cancellable (task, FALSE);
+   g_task_set_source_tag (task, gtk_print_dialog_setup);
+ 
++#ifdef GDK_WINDOWING_IOS
++  {
++    /* the dialog of iOS asks at the end, about finished pages */
++    GtkPrintSetup *setup = gtk_print_setup_new ();
++    GtkPrintSettings *settings = self->print_settings ? g_object_ref (self->print_settings) : gtk_print_settings_new ();
++    GtkPageSetup *page_setup = self->page_setup ? g_object_ref (self->page_setup) : gtk_page_setup_new ();
++
++    gtk_print_setup_set_print_settings (setup, settings);
++    gtk_print_setup_set_page_setup (setup, page_setup);
++    g_object_unref (settings);
++    g_object_unref (page_setup);
++    g_task_return_pointer (task, setup, (GDestroyNotify) gtk_print_setup_unref);
++    g_object_unref (task);
++    return;
++  }
++#endif
++
+ #ifdef HAVE_GIO_UNIX
+   if (cancellable)
+     g_signal_connect (cancellable, "cancelled", G_CALLBACK (cancelled_cb), task);
+@@ -1606,6 +1626,12 @@
+   g_task_set_check_cancellable (task, FALSE);
+   g_task_set_source_tag (task, gtk_print_dialog_print);
+ 
++#ifdef GDK_WINDOWING_IOS
++  g_task_return_pointer (task, gtk_ios_print_stream_new (self->title), g_object_unref);
++  g_object_unref (task);
++  return;
++#endif
++
+ #ifdef HAVE_GIO_UNIX
+   ptd = print_task_data_new ();
+   ptd->token = setup ? setup->token : 0;
+@@ -1749,6 +1775,23 @@
+   task = g_task_new (self, cancellable, callback, user_data);
+   g_task_set_check_cancellable (task, FALSE);
+   g_task_set_source_tag (task, gtk_print_dialog_print_file);
++
++#ifdef GDK_WINDOWING_IOS
++  {
++    GError *problem = NULL;
++    GBytes *pdf = g_file_load_bytes (file, cancellable, NULL, &problem);
++
++    if (pdf != NULL)
++      gtk_ios_print (pdf, self->title, task);
++    else
++      {
++        g_task_return_error (task, problem);
++        g_object_unref (task);
++      }
++    g_clear_pointer (&pdf, g_bytes_unref);
++    return;
++  }
++#endif
+ 
+ #ifdef HAVE_GIO_UNIX
+   ptd = print_task_data_new ();
+--- a/gtk/gtkprivate.c
++++ b/gtk/gtkprivate.c
+@@ -33,7 +33,7 @@
+ #include "gtkresources.h"
+ 
+ 
+-#if !defined (G_OS_WIN32) && !(defined (GDK_WINDOWING_MACOS) && defined (QUARTZ_RELOCATION))
++#if !defined (G_OS_WIN32) && !defined (GDK_WINDOWING_IOS) && !(defined (GDK_WINDOWING_MACOS) && defined (QUARTZ_RELOCATION))
+ 
+ const char *
+ _gtk_get_datadir (void)
+--- a/gtk/gtkprivate.h
++++ b/gtk/gtkprivate.h
+@@ -163,5 +163,17 @@
+ 
+ #endif /* G_OS_WIN32 */
+ 
++#ifdef GDK_WINDOWING_IOS
++gboolean gtk_ios_window_is_main (GtkWindow *window);
++void gtk_ios_window_drawn (GtkWidget *widget, GskRenderNode *root);
++GtkTextDirection gtk_ios_get_locale_direction (void);
++void gtk_ios_show_uri (const char *uri, GTask *task);
++void gtk_ios_add_style (GdkDisplay *display);
++void gtk_ios_open_kept_files (void);
++void gtk_ios_show_edit_menu (GtkWidget *widget, GMenuModel *model);
++void gtk_ios_hide_edit_menu (GtkWidget *widget);
++gboolean gtk_ios_edit_menu_is_open (GtkWidget *widget);
++#endif
++
+ G_END_DECLS
+ 
+--- a/gtk/gtksettings.c
++++ b/gtk/gtksettings.c
+@@ -1254,7 +1254,12 @@
+                              NULL);
+   else
+ #endif
++#ifdef GDK_WINDOWING_IOS
++    /* a cursor as wide as in other apps */
++    settings = g_object_new (GTK_TYPE_SETTINGS, "gtk-cursor-aspect-ratio", 0.1, NULL);
++#else
+     settings = g_object_new (GTK_TYPE_SETTINGS, NULL);
++#endif
+ 
+   settings->display = display;
+ 
+@@ -1268,6 +1273,10 @@
+   settings_update_cursor_theme (settings);
+   settings_update_font_options (settings);
+   settings_update_font_values (settings);
++#ifdef GDK_WINDOWING_IOS
++  gtk_ios_add_style (display);
++  gtk_ios_open_kept_files ();
++#endif
+ 
+   return settings;
+ }
+--- a/gtk/gtktext.c
++++ b/gtk/gtktext.c
+@@ -224,6 +224,9 @@
+ typedef struct _GtkTextPrivate GtkTextPrivate;
+ struct _GtkTextPrivate
+ {
++#ifdef GDK_WINDOWING_IOS
++  gboolean touched_cursor; /* where it was before the touch */
++#endif
+   GtkEntryBuffer *buffer;
+   GtkIMContext   *im_context;
+ 
+@@ -634,6 +637,9 @@
+ static void         buffer_disconnect_signals          (GtkText       *self);
+ 
+ static void         gtk_text_selection_bubble_popup_set   (GtkText *self);
++#ifdef GDK_WINDOWING_IOS
++static void gtk_text_menu_after_touch (GtkText *self, int n_press);
++#endif
+ static void         gtk_text_selection_bubble_popup_unset (GtkText *self);
+ 
+ static void         begin_change                       (GtkText *self);
+@@ -2495,7 +2501,12 @@
+   int strong_x;
+   int cursor, bound;
+ 
+-  if (!priv->text_handles_enabled)
++  if (!priv->text_handles_enabled
++#ifdef GDK_WINDOWING_IOS
++      /* other apps have none at a cursor; it would take the touches there */
++      || priv->selection_bound == priv->current_pos
++#endif
++      )
+     {
+       if (priv->text_handles[TEXT_HANDLE_CURSOR])
+         gtk_widget_set_visible (GTK_WIDGET (priv->text_handles[TEXT_HANDLE_CURSOR]), FALSE);
+@@ -2896,6 +2907,13 @@
+   guint button;
+   int tmp_pos;
+ 
++#ifdef GDK_WINDOWING_IOS
++  priv->touched_cursor = gtk_widget_has_focus (widget) &&
++                         priv->selection_bound == priv->current_pos &&
++                         priv->current_pos == gtk_text_find_position (self, gesture_get_current_point_in_layout (GTK_GESTURE_SINGLE (gesture), self));
++  g_clear_handle_id (&priv->selection_bubble_timeout_id, g_source_remove);
++#endif
++
+   if (!gtk_widget_has_focus (widget))
+     {
+       if (!gtk_widget_get_focus_on_click (widget))
+@@ -2969,8 +2987,12 @@
+             {
+               if (gtk_event_treat_as_touch (event))
+                 {
++#ifdef GDK_WINDOWING_IOS
++                  if (gtk_ios_edit_menu_is_open (GTK_WIDGET (self)))
++#else
+                   if (priv->selection_bubble &&
+                       gtk_widget_get_visible (priv->selection_bubble))
++#endif
+                     gtk_text_selection_bubble_popup_unset (self);
+                   else
+                     gtk_text_selection_bubble_popup_set (self);
+@@ -3075,6 +3097,11 @@
+       priv->current_pos == priv->selection_bound &&
+       (gtk_text_get_input_hints (self) & GTK_INPUT_HINT_INHIBIT_OSK) == 0)
+     gtk_im_context_activate_osk (priv->im_context, event);
++
++#ifdef GDK_WINDOWING_IOS
++  if (!priv->in_drag && gtk_event_treat_as_touch (event))
++    gtk_text_menu_after_touch (self, n_press);
++#endif
+ }
+ 
+ static void
+@@ -3083,6 +3110,17 @@
+                                      double               y,
+                                      GtkText             *self)
+ {
++#ifdef GDK_WINDOWING_IOS
++  GtkTextPrivate *priv = gtk_text_get_instance_private (self);
++
++  /* the word under the finger, as in any app; behind the text, only the menu */
++  if (priv->selection_bound == priv->current_pos &&
++      priv->current_pos < (int) gtk_entry_buffer_get_length (get_buffer (self)))
++    {
++      gtk_text_select_word (self);
++      gtk_text_update_handles (self);
++    }
++#endif
+   gtk_text_selection_bubble_popup_set (self);
+   gtk_gesture_set_state (GTK_GESTURE (gesture), GTK_EVENT_SEQUENCE_CLAIMED);
+ }
+@@ -6535,6 +6573,14 @@
+       return;
+     }
+ 
++#ifdef GDK_WINDOWING_IOS
++  priv->selection_bubble_timeout_id = 0;
++  model = gtk_text_get_menu_model (self);
++  gtk_ios_show_edit_menu (GTK_WIDGET (self), model);
++  g_object_unref (model);
++  return;
++#endif
++
+   g_clear_pointer (&priv->selection_bubble, gtk_widget_unparent);
+ 
+   priv->selection_bubble = gtk_popover_new ();
+@@ -6603,11 +6649,31 @@
+ {
+   GtkTextPrivate *priv = gtk_text_get_instance_private (self);
+ 
++#ifdef GDK_WINDOWING_IOS
++  gtk_ios_hide_edit_menu (GTK_WIDGET (self));
++#endif
+   if (priv->selection_bubble)
+     gtk_widget_set_visible (priv->selection_bubble, FALSE);
+ 
+   g_clear_handle_id (&priv->selection_bubble_timeout_id, g_source_remove);
+ }
++
++#ifdef GDK_WINDOWING_IOS
++static void
++gtk_text_menu_after_touch (GtkText *self,
++                           int n_press)
++{
++  GtkTextPrivate *priv = gtk_text_get_instance_private (self);
++
++  if (n_press == 1 ? !priv->touched_cursor || gtk_ios_edit_menu_is_open (GTK_WIDGET (self)) : priv->selection_bound == priv->current_pos)
++    return;
++
++  /* a second touch may follow the first */
++  g_clear_handle_id (&priv->selection_bubble_timeout_id, g_source_remove);
++  priv->selection_bubble_timeout_id =
++    g_timeout_add_once (n_press == 1 ? 250 : 50, gtk_text_selection_bubble_popup_show, self);
++}
++#endif
+ 
+ static void
+ gtk_text_selection_bubble_popup_set (GtkText *self)
+--- a/gtk/gtktexthandle.c
++++ b/gtk/gtktexthandle.c
+@@ -658,6 +658,25 @@
+   GtkTextHandle *handle = GTK_TEXT_HANDLE (widget);
+ 
+   graphene_point_t p;
++
++#ifdef GDK_WINDOWING_IOS
++  /* A handle beside the text can be so near to the side of the screen that the
++   * finger has no room left to bring it to the first or last letter. There, a
++   * little way of the finger counts more. */
++  const double side = 10, factor = 4;
++  double width = gtk_widget_get_width (GTK_WIDGET (gtk_widget_get_native (gtk_widget_get_parent (widget))));
++  double start_x, start_y, x;
++
++  if (gtk_gesture_drag_get_start_point (gesture, &start_x, &start_y))
++    {
++      x = start_x + offset_x;
++      if (x < MIN (start_x, side))
++        offset_x -= factor * (MIN (start_x, side) - x);
++      else if (x > MAX (start_x, width - side))
++        offset_x += factor * (x - MAX (start_x, width - side));
++    }
++#endif
++
+   graphene_matrix_transform_point (&handle->surface_transform,
+                                    &GRAPHENE_POINT_INIT (handle->drag_origin.x + offset_x, handle->drag_origin.y + offset_y),
+                                    &p);
+--- a/gtk/gtktextview.c
++++ b/gtk/gtktextview.c
+@@ -26,6 +26,9 @@
+ #include "config.h"
+ 
+ #include "gtktextviewprivate.h"
++#ifdef GDK_WINDOWING_IOS
++#include "gtkgesturelongpress.h"
++#endif
+ 
+ #include <string.h>
+ 
+@@ -223,6 +226,9 @@
+ 
+ struct _GtkTextViewPrivate
+ {
++#ifdef GDK_WINDOWING_IOS
++  gboolean touched_cursor; /* where it was before the touch */
++#endif
+   GtkTextLayout *layout;
+   GtkTextBuffer *buffer;
+ 
+@@ -676,6 +682,9 @@
+ 
+ static void gtk_text_view_selection_bubble_popup_unset (GtkTextView *text_view);
+ static void gtk_text_view_selection_bubble_popup_set   (GtkTextView *text_view);
++#ifdef GDK_WINDOWING_IOS
++static void gtk_text_view_menu_after_touch (GtkTextView *text_view, int n_press);
++#endif
+ 
+ static gboolean gtk_text_view_extend_selection (GtkTextView            *text_view,
+                                                 GtkTextExtendSelection  granularity,
+@@ -939,6 +948,13 @@
+     }
+ }
+ 
++#ifdef GDK_WINDOWING_IOS
++static void gtk_text_view_long_press_pressed (GtkGestureLongPress *gesture,
++                                              double               x,
++                                              double               y,
++                                              GtkTextView         *text_view);
++#endif
++
+ static void
+ gtk_text_view_class_init (GtkTextViewClass *klass)
+ {
+@@ -2062,6 +2078,13 @@
+                     widget);
+   gtk_widget_add_controller (widget, GTK_EVENT_CONTROLLER (gesture));
+ 
++#ifdef GDK_WINDOWING_IOS
++  gesture = gtk_gesture_long_press_new ();
++  gtk_gesture_single_set_touch_only (GTK_GESTURE_SINGLE (gesture), TRUE);
++  g_signal_connect (gesture, "pressed", G_CALLBACK (gtk_text_view_long_press_pressed), widget);
++  gtk_widget_add_controller (widget, GTK_EVENT_CONTROLLER (gesture));
++#endif
++
+   priv->drag_gesture = gtk_gesture_drag_new ();
+   g_signal_connect (priv->drag_gesture, "drag-update",
+                     G_CALLBACK (gtk_text_view_drag_gesture_update),
+@@ -5556,7 +5579,12 @@
+   GtkTextIter cursor, bound;
+   GtkTextBuffer *buffer;
+ 
+-  if (!priv->text_handles_enabled)
++  if (!priv->text_handles_enabled
++#ifdef GDK_WINDOWING_IOS
++      /* other apps have none at a cursor; it would take the touches there */
++      || !gtk_text_buffer_get_has_selection (get_buffer (text_view))
++#endif
++      )
+     {
+       if (priv->text_handles[TEXT_HANDLE_CURSOR])
+ 	gtk_widget_set_visible (GTK_WIDGET (priv->text_handles[TEXT_HANDLE_CURSOR]), FALSE);
+@@ -5718,7 +5746,40 @@
+   return TRUE;
+ }
+ 
++#ifdef GDK_WINDOWING_IOS
++/* Selects the word under the finger and shows the menu, as GtkText does. */
+ static void
++gtk_text_view_long_press_pressed (GtkGestureLongPress *gesture,
++                                  double               x,
++                                  double               y,
++                                  GtkTextView         *text_view)
++{
++  GtkTextViewPrivate *priv = text_view->priv;
++  GtkTextBuffer *buffer = get_buffer (text_view);
++  GtkTextIter iter, start, end;
++
++  gtk_widget_grab_focus (GTK_WIDGET (text_view));
++  get_iter_from_gesture (text_view, GTK_GESTURE (gesture), &iter, NULL, NULL);
++  priv->text_handles_enabled = TRUE;
++
++  if (!gtk_text_buffer_get_selection_bounds (buffer, &start, &end) ||
++      !gtk_text_iter_in_range (&iter, &start, &end))
++    {
++      gtk_text_buffer_place_cursor (buffer, &iter);
++      if (!gtk_text_iter_ends_line (&iter))
++        {
++          extend_selection (text_view, SELECT_WORDS, &iter, &start, &end);
++          gtk_text_buffer_select_range (buffer, &start, &end);
++        }
++    }
++
++  gtk_text_view_update_handles (text_view);
++  gtk_text_view_selection_bubble_popup_set (text_view);
++  gtk_gesture_set_state (GTK_GESTURE (gesture), GTK_EVENT_SEQUENCE_CLAIMED);
++}
++#endif
++
++static void
+ gtk_text_view_click_gesture_pressed (GtkGestureClick *gesture,
+                                      int              n_press,
+                                      double           x,
+@@ -5735,6 +5796,19 @@
+   button = gtk_gesture_single_get_current_button (GTK_GESTURE_SINGLE (gesture));
+   event = gtk_gesture_get_last_event (GTK_GESTURE (gesture), sequence);
+ 
++#ifdef GDK_WINDOWING_IOS
++  {
++    GtkTextIter cursor;
++
++    get_iter_from_gesture (text_view, GTK_GESTURE (gesture), &iter, NULL, NULL);
++    gtk_text_buffer_get_iter_at_mark (get_buffer (text_view), &cursor, gtk_text_buffer_get_insert (get_buffer (text_view)));
++    priv->touched_cursor = gtk_widget_has_focus (GTK_WIDGET (text_view)) &&
++                           !gtk_text_buffer_get_has_selection (get_buffer (text_view)) &&
++                           gtk_text_iter_equal (&iter, &cursor);
++    g_clear_handle_id (&priv->selection_bubble_timeout_id, g_source_remove);
++  }
++#endif
++
+   gtk_widget_grab_focus (GTK_WIDGET (text_view));
+ 
+   gtk_text_view_reset_blink_time (text_view);
+@@ -5817,11 +5891,17 @@
+                   {
+                     gtk_gesture_set_state (GTK_GESTURE (gesture),
+                                            GTK_EVENT_SEQUENCE_CLAIMED);
++#ifdef GDK_WINDOWING_IOS
++                    if (!gtk_ios_edit_menu_is_open (GTK_WIDGET (text_view)))
++                      {
++                        gtk_text_view_selection_bubble_popup_set (text_view);
++#else
+                     if (!priv->selection_bubble ||
+                         !gtk_widget_get_visible (priv->selection_bubble))
+                       {
+                         gtk_text_view_selection_bubble_popup_set (text_view);
+                         priv->text_handles_enabled = FALSE;
++#endif
+                       }
+                     else
+                       {
+@@ -5892,6 +5972,11 @@
+       gtk_text_iter_can_insert (&start, priv->editable) &&
+       (gtk_text_view_get_input_hints (text_view) & GTK_INPUT_HINT_INHIBIT_OSK) == 0)
+     gtk_im_context_activate_osk (priv->im_context, event);
++
++#ifdef GDK_WINDOWING_IOS
++  if (gtk_event_treat_as_touch (event))
++    gtk_text_view_menu_after_touch (text_view, n_press);
++#endif
+ }
+ 
+ static void
+@@ -7821,7 +7906,12 @@
+ 
+   event = gtk_gesture_get_last_event (GTK_GESTURE (gesture), sequence);
+ 
++#ifdef GDK_WINDOWING_IOS
++  /* the second of two touches has selected a word, which stays */
++  if (clicked_in_selection &&
++#else
+   if ((gtk_event_treat_as_touch (event) || clicked_in_selection) &&
++#endif
+       !gtk_drag_check_threshold_double (GTK_WIDGET (text_view), 0, 0, offset_x, offset_y))
+     {
+       GtkTextIter iter;
+@@ -9548,6 +9638,14 @@
+ 
+   priv->selection_bubble_timeout_id = 0;
+ 
++#ifdef GDK_WINDOWING_IOS
++  priv->selection_bubble_timeout_id = 0;
++  model = gtk_text_view_get_menu_model (text_view);
++  gtk_ios_show_edit_menu (GTK_WIDGET (text_view), model);
++  g_object_unref (model);
++  return;
++#endif
++
+   g_clear_pointer (&priv->selection_bubble, gtk_widget_unparent);
+ 
+   priv->selection_bubble = gtk_popover_new ();
+@@ -9597,11 +9695,31 @@
+ 
+   priv = text_view->priv;
+ 
++#ifdef GDK_WINDOWING_IOS
++  gtk_ios_hide_edit_menu (GTK_WIDGET (text_view));
++#endif
+   if (priv->selection_bubble)
+     gtk_widget_set_visible (priv->selection_bubble, FALSE);
+ 
+   g_clear_handle_id (&priv->selection_bubble_timeout_id, g_source_remove);
+ }
++
++#ifdef GDK_WINDOWING_IOS
++static void
++gtk_text_view_menu_after_touch (GtkTextView *text_view,
++                                int n_press)
++{
++  GtkTextViewPrivate *priv = text_view->priv;
++
++  if (n_press == 1 ? !priv->touched_cursor || gtk_ios_edit_menu_is_open (GTK_WIDGET (text_view)) : !gtk_text_buffer_get_has_selection (get_buffer (text_view)))
++    return;
++
++  /* a second touch may follow the first */
++  g_clear_handle_id (&priv->selection_bubble_timeout_id, g_source_remove);
++  priv->selection_bubble_timeout_id =
++    g_timeout_add_once (n_press == 1 ? 250 : 50, gtk_text_view_selection_bubble_popup_show, text_view);
++}
++#endif
+ 
+ static void
+ gtk_text_view_selection_bubble_popup_set (GtkTextView *text_view)
+--- a/gtk/gtkwidget.c
++++ b/gtk/gtkwidget.c
+@@ -4399,6 +4399,12 @@
+   if (transform_changed && priv->parent)
+     gtk_widget_queue_draw (priv->parent);
+ 
++#ifdef GDK_WINDOWING_IOS
++  /* VoiceOver also has to know what scrolled */
++  if (transform_changed && !size_changed)
++    gtk_accessible_bounds_changed (GTK_ACCESSIBLE (widget));
++#endif
++
+ out:
+   gtk_widget_pop_verify_invariants (widget);
+ }
+@@ -10268,6 +10274,10 @@
+   gtk_widget_set_has_tooltip (widget, priv->tooltip_text != NULL);
+   if (gtk_widget_get_mapped (widget))
+     gtk_widget_trigger_tooltip_query (widget);
++#ifdef GDK_WINDOWING_IOS
++  /* names a widget that has no text */
++  gtk_accessible_bounds_changed (GTK_ACCESSIBLE (widget));
++#endif
+ 
+   g_object_notify_by_pspec (object, widget_props[PROP_TOOLTIP_TEXT]);
+   g_object_notify_by_pspec (object, widget_props[PROP_TOOLTIP_MARKUP]);
+@@ -10356,6 +10366,10 @@
+   gtk_widget_set_has_tooltip (widget, tooltip_markup != NULL);
+   if (gtk_widget_get_mapped (widget))
+     gtk_widget_trigger_tooltip_query (widget);
++#ifdef GDK_WINDOWING_IOS
++  /* names a widget that has no text */
++  gtk_accessible_bounds_changed (GTK_ACCESSIBLE (widget));
++#endif
+ 
+   g_object_notify_by_pspec (object, widget_props[PROP_TOOLTIP_TEXT]);
+   g_object_notify_by_pspec (object, widget_props[PROP_TOOLTIP_MARKUP]);
+--- a/gtk/gtkwindow.c
++++ b/gtk/gtkwindow.c
+@@ -4002,6 +4002,11 @@
+     return TRUE;
+ #endif
+ 
++#ifdef GDK_WINDOWING_IOS
++  if (g_strcmp0 (csd_env, "0") != 0 && !gtk_ios_window_is_main (window))
++    return TRUE;
++#endif
++
+   return (g_strcmp0 (csd_env, "1") == 0);
+ }
+ 
+--- a/gtk/gtkwindowcontrols.c
++++ b/gtk/gtkwindowcontrols.c
+@@ -307,6 +307,10 @@
+   maximized = gtk_window_is_maximized (window);
+   resizable = gtk_window_get_resizable (window);
+   deletable = gtk_window_get_deletable (window);
++#ifdef GDK_WINDOWING_IOS
++  if (gtk_ios_window_is_main (window))
++    deletable = FALSE;
++#endif
+ 
+   layout = get_layout (self);
+ 
+--- a/gtk/meson.build
++++ b/gtk/meson.build
+@@ -985,6 +985,12 @@
+   gtk_sources += gtk_use_wayland_or_x11_c_sources
+ endif
+ 
++if ios_enabled
++  gtk_sources += files('gtkfilechoosernativeios.c', 'gtkimcontextios.c', 'gtkios.c', 'gtkiosmediafile.c', 'gtkprintios.c')
++  gtk_cargs += ['-xobjective-c', '-fobjc-arc']
++  gtk_deps += [dependency('appleframeworks', modules: ['AVFoundation', 'CoreMedia', 'CoreVideo', 'Foundation', 'PhotosUI', 'QuartzCore', 'UIKit', 'UniformTypeIdentifiers'])]
++endif
++
+ if pangoft_dep.found()
+   gtk_deps += pangoft_dep
+ endif
+@@ -1072,18 +1078,27 @@
+   gnu_symbol_visibility: symbol_visibility,
+ )
+ 
+-libgtk = shared_library('gtk-4',
+-  c_args: gtk_cargs + common_cflags,
+-  include_directories: [confinc, gdkinc, gskinc, gtkinc],
+-  dependencies: gtk_deps + [libgtk_css_dep, libgtk_svg_dep, libgdk_dep, libgsk_dep],
+-  link_whole: [libgtk_static, libgtk_css, libgtk_svg, libgdk, libgsk ],
+-  link_args: common_ldflags,
+-  soversion: gtk_soversion,
+-  version: gtk_library_version,
+-  darwin_versions: darwin_versions,
+-  gnu_symbol_visibility: symbol_visibility,
+-  install: true,
+-)
++# an app for iOS has one program, with one copy of each library in it
++if ios_enabled
++  libgtk = static_library('gtk-4',
++    dependencies: gtk_deps + [libgtk_css_dep, libgtk_svg_dep, libgdk_dep, libgsk_dep],
++    link_whole: [libgtk_static, libgtk_css, libgtk_svg, libgdk, libgsk ],
++    install: true,
++  )
++else
++  libgtk = shared_library('gtk-4',
++    c_args: gtk_cargs + common_cflags,
++    include_directories: [confinc, gdkinc, gskinc, gtkinc],
++    dependencies: gtk_deps + [libgtk_css_dep, libgtk_svg_dep, libgdk_dep, libgsk_dep],
++    link_whole: [libgtk_static, libgtk_css, libgtk_svg, libgdk, libgsk ],
++    link_args: common_ldflags,
++    soversion: gtk_soversion,
++    version: gtk_library_version,
++    darwin_versions: darwin_versions,
++    gnu_symbol_visibility: symbol_visibility,
++    install: true,
++  )
++endif
+ 
+ gtk_dep_sources = [gtkconfig, gtkversion, gtktypebuiltins_h]
+ 
+--- a/gtk/print/gtkpapersize.c
++++ b/gtk/print/gtkpapersize.c
+@@ -31,6 +31,9 @@
+ #include "gtkpapersize.h"
+ #include "gtkprintutilsprivate.h"
+ #include "gtkprintoperation.h"  /* for GtkPrintError */
++#ifdef GDK_WINDOWING_IOS
++#include "gtkprintios-private.h"
++#endif
+ 
+ /* _gtk_load_custom_papers() only on Unix so far  */
+ #ifdef G_OS_UNIX
+@@ -770,6 +773,10 @@
+ {
+   char *locale, *freeme = NULL;
+   const char *paper_size;
++
++#ifdef GDK_WINDOWING_IOS
++  return gtk_ios_get_paper_name ();
++#endif
+ 
+ #if defined(HAVE__NL_PAPER_HEIGHT) && defined(HAVE__NL_PAPER_WIDTH)
+   {
+--- a/gtk/print/gtkprintoperation-unix.c
++++ b/gtk/print/gtkprintoperation-unix.c
+@@ -35,6 +35,9 @@
+ 
+ #include "gtkprintoperation-private.h"
+ #include "gtkprintoperation-portal.h"
++#ifdef GDK_WINDOWING_IOS
++#include "gtkprintios-private.h"
++#endif
+ 
+ #include <cairo.h>
+ #ifdef CAIRO_HAS_PDF_SURFACE
+@@ -1300,6 +1303,12 @@
+ {
+   GdkDisplay *display;
+ 
++#ifdef GDK_WINDOWING_IOS
++  gtk_ios_print_operation_start (op);
++  *do_print = TRUE;
++  return GTK_PRINT_OPERATION_RESULT_APPLY;
++#endif
++
+   if (parent)
+     display = gtk_widget_get_display (GTK_WIDGET (parent));
+   else
+@@ -1319,6 +1328,12 @@
+ {
+   GdkDisplay *display;
+ 
++#ifdef GDK_WINDOWING_IOS
++  gtk_ios_print_operation_start (op);
++  print_cb (op, parent, TRUE, GTK_PRINT_OPERATION_RESULT_APPLY);
++  return;
++#endif
++
+   if (parent)
+     display = gtk_widget_get_display (GTK_WIDGET (parent));
+   else
+@@ -1337,6 +1352,15 @@
+                                                       const char        *filename)
+ {
+   GdkDisplay *display;
++
++#ifdef GDK_WINDOWING_IOS
++  char *uri = g_filename_to_uri (filename, NULL, NULL);
++
++  cairo_surface_destroy (surface);
++  gtk_ios_show_uri (uri, g_task_new (op, NULL, NULL, NULL));
++  g_free (uri);
++  return;
++#endif
+ 
+   if (parent)
+     display = gtk_widget_get_display (GTK_WIDGET (parent));
+--- a/meson.build
++++ b/meson.build
+@@ -118,6 +118,7 @@
+ macos_enabled    = get_option('macos-backend')
+ win32_enabled    = get_option('win32-backend')
+ android_enabled  = get_option('android-backend')
++ios_enabled      = get_option('ios-backend')
+ vulkan_enabled   = get_option('vulkan')
+ 
+ os_unix   = false
+@@ -125,6 +126,7 @@
+ os_win32  = false
+ os_darwin = false
+ os_android = false
++os_ios = false
+ 
+ cc = meson.get_compiler('c')
+ 
+@@ -136,7 +138,7 @@
+ 
+   if not cc.compiles('''
+     #include <Availability.h>
+-    #if __MAC_OS_X_VERSION_MIN_REQUIRED < 101500L
++    #if defined(__MAC_OS_X_VERSION_MIN_REQUIRED) && __MAC_OS_X_VERSION_MIN_REQUIRED < 101500L
+     # error message "Minimal macOS SDK version not met"
+     #endif
+     ''',
+@@ -146,6 +148,7 @@
+   endif
+ 
+   os_darwin = true
++  os_ios = host_machine.subsystem().startswith('ios')
+ elif host_machine.system() == 'windows'
+   os_win32 = true
+ elif host_machine.system() == 'android'
+@@ -162,6 +165,12 @@
+   macos_enabled = false
+ endif
+ 
++if os_ios
++  macos_enabled = false
++else
++  ios_enabled = false
++endif
++
+ if os_win32
+   wayland_enabled = false
+   x11_enabled = false
+@@ -714,7 +723,7 @@
+ glslc = find_program('glslc', required: vulkan_enabled)
+ if vulkan_dep.found() and glslc.found()
+   have_vulkan = true
+-  vulkan_pkg_found = vulkan_dep.type_name() == 'pkgconfig'
++  vulkan_pkg_found = vulkan_dep.type_name() == 'pkgconfig' or ios_enabled
+ else
+   have_vulkan = false
+   vulkan_pkg_found = false
+@@ -742,7 +751,7 @@
+   ])
+ cdata.set('HAVE_CLOUDPROVIDERS', cloudproviders_dep.found())
+ 
+-accesskit_dep = dependency('accesskit-c-0.18', required: get_option('accesskit').enabled())
++accesskit_dep = dependency('accesskit-c-0.24', required: get_option('accesskit').enabled())
+ 
+ cdata.set('HAVE_ACCESSKIT', accesskit_dep.found())
+ 
+@@ -913,9 +922,14 @@
+ subdir('gsk')
+ subdir('gtk')
+ 
+-subdir('tools')
++# neither command line programs nor their manuals on iOS
++if not os_ios
++  subdir('tools')
++endif
+ subdir('po')
+-subdir('docs/reference')
++if not os_ios
++  subdir('docs/reference')
++endif
+ if get_option('build-demos')
+   subdir('demos')
+ endif
+@@ -956,7 +970,7 @@
+ gtk_packages = [ 'gio-2.0 @0@'.format(glib_req) ]
+ 
+ enabled_backends = []
+-foreach backend: [ 'android', 'broadway', 'macos', 'wayland', 'win32', 'x11', ]
++foreach backend: [ 'android', 'broadway', 'ios', 'macos', 'wayland', 'win32', 'x11', ]
+   if get_variable('@0@_enabled'.format(backend))
+     enabled_backends += backend
+   endif
+--- a/meson.options
++++ b/meson.options
+@@ -29,6 +29,11 @@
+        value: true,
+        description : 'Enable the macOS gdk backend (only when building on macOS)')
+ 
++option('ios-backend',
++       type: 'boolean',
++       value: true,
++       description : 'Enable the iOS gdk backend (only when building for iOS)')
++
+ option('android-backend',
+        type: 'boolean',
+        value: true,

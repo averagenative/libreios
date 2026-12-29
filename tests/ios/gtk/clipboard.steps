@@ -1,0 +1,44 @@
+# examples/gtk-demo on an iPhone 16 Pro: a picture and files on the clipboard.
+# The app starts again before each paste, so that they come from iOS and not
+# from the app's own memory.
+app org.libreios.gtkdemo
+state-file Library/Application Support/data/share/state.ini
+launch
+expect state.window = shown
+wait 3
+touch Menu
+wait 1
+touch Clipboard
+expect state.page = clipboard
+wait 1
+touch Copy picture
+expect state.clipboard = Copy picture
+wait 2
+end
+launch
+expect state.window = shown
+wait 3
+touch Menu
+wait 1
+touch Clipboard
+expect state.page = clipboard
+wait 1
+touch Paste picture
+expect state.image = 60x40
+wait 1
+screenshot picture
+touch Copy files
+expect state.clipboard = Copy files
+wait 2
+end
+launch
+expect state.window = shown
+wait 3
+touch Menu
+wait 1
+touch Clipboard
+expect state.page = clipboard
+wait 1
+touch Paste files
+expect state.files = one.txt,two words.txt
+expect state.content = one.txt

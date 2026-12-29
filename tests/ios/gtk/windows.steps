@@ -1,0 +1,37 @@
+# examples/gtk-demo on an 11 inch iPad with iPadOS 18: two windows of one program
+app org.libreios.gtkdemo
+state-file Library/Application Support/data/share/state.ini
+launch
+expect state.window = shown
+expect state.windows = 1
+wait 1
+touch Menu
+wait 1
+touch New window
+expect state.windows = 2
+wait 4
+tap 660 177
+wait 1
+keys right
+tap 200 177
+wait 1
+keys left
+wait 1
+expect state.text = left
+tap 795 46
+wait 1
+touch Drag and drop
+expect state.page = drag
+wait 1
+# from the right window into the entry at the left
+lift 660 110 100 177
+wait 2
+expect state.text = leftdragged text
+# iOS closes the right one
+tap 660 13
+wait 2
+app com.apple.springboard
+answer top-affordance-close-window
+wait 4
+app org.libreios.gtkdemo
+expect state.windows = 1

@@ -1,0 +1,23 @@
+# tests/ios/gtk/test-app: a menu that is longer than the screen scrolls
+app org.libreios.gtktest
+state-file Library/Application Support/data/share/state.ini
+launch
+expect state.window = shown
+wait 2
+# "touch" takes the button around the label
+touch Long menu
+wait 1
+screenshot start
+drag 200 700 200 300
+drag 200 700 200 300
+drag 200 700 200 300
+wait 1
+screenshot end
+touch Entry 40
+expect state.text = Entry 40
+# a touch without a movement still takes an entry
+wait 1
+touch Long menu
+wait 1
+touch Entry 9
+expect state.text = Entry 9

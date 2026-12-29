@@ -1,0 +1,366 @@
+--- a/glib/gtimezone.c
++++ b/glib/gtimezone.c
+@@ -504,6 +504,18 @@
+ #endif /* defined(__sun) && defined(__SRVR) */
+ 
+ #ifdef G_OS_UNIX
++#ifdef __APPLE__
++#include <TargetConditionals.h>
++#endif
++
++/* An app on an iPhone may not read /etc/localtime, but this one, to which it
++ * leads there. A simulator has the files of the Mac, without it. */
++#if defined (__APPLE__) && TARGET_OS_IPHONE && !TARGET_OS_SIMULATOR
++#define LOCALTIME_FILE "/var/db/timezone/localtime"
++#else
++#define LOCALTIME_FILE "/etc/localtime"
++#endif
++
+ #define MAX_SYMLINKS 20
+ 
+ /*
+@@ -584,8 +596,8 @@
+     tzdir = zone_info_base_dir ();
+ 
+   /* Resolve the actual timezone pointed to by /etc/localtime. */
+-  if (g_lstat ("/etc/localtime", &buf) == 0 && S_ISLNK (buf.st_mode))
+-    resolved_identifier = resolve_symlink_to_zoneinfo ("/etc/localtime", tzdir);
++  if (g_lstat (LOCALTIME_FILE, &buf) == 0 && S_ISLNK (buf.st_mode))
++    resolved_identifier = resolve_symlink_to_zoneinfo (LOCALTIME_FILE, tzdir);
+ 
+   if (resolved_identifier == NULL)
+     {
+@@ -665,7 +677,7 @@
+       if (resolved_identifier == NULL)
+         goto out;
+ 
+-      filename = g_strdup ("/etc/localtime");
++      filename = g_strdup (LOCALTIME_FILE);
+     }
+ 
+   file = g_mapped_file_new (filename, FALSE, NULL);
+--- a/gio/giomodule.c
++++ b/gio/giomodule.c
+@@ -1110,6 +1110,10 @@
+ extern GType g_network_monitor_portal_get_type (void);
+ #endif
+ 
++#if defined(__APPLE__) && TARGET_OS_IPHONE
++extern GType g_ios_notification_backend_get_type (void);
++#endif
++
+ #ifdef HAVE_COCOA
+ extern GType g_cocoa_notification_backend_get_type (void);
+ extern GType g_osx_network_monitor_get_type (void);
+@@ -1355,7 +1359,9 @@
+       /* Then load the compiled in path */
+       module_dir = get_gio_module_dir ();
+ 
+-      g_io_modules_scan_all_in_directory_with_scope (module_dir, scope);
++      /* iOS has no such directory */
++      if (module_dir != NULL)
++        g_io_modules_scan_all_in_directory_with_scope (module_dir, scope);
+       g_free (module_dir);
+ 
+       g_io_module_scope_free (scope);
+@@ -1376,6 +1382,9 @@
+       g_type_ensure (g_win32_file_monitor_get_type ());
+       g_type_ensure (g_registry_settings_backend_get_type ());
+ #endif
++#if defined(__APPLE__) && TARGET_OS_IPHONE
++      g_type_ensure (g_ios_notification_backend_get_type ());
++#endif
+ #ifdef HAVE_COCOA
+       g_type_ensure (g_cocoa_notification_backend_get_type ());
+       g_type_ensure (g_nextstep_settings_backend_get_type ());
+--- a/gio/meson.build
++++ b/gio/meson.build
+@@ -418,6 +418,11 @@
+     unix_sources += files('gosxnetworkmonitor.c')
+     application_headers += files('gosxappinfo.h')
+   else
++    if host_system == 'darwin' and host_machine.subsystem().startswith('ios')
++      add_languages('objc', native: false, required: true)
++      unix_sources += files('giosnotificationbackend.m')
++      platform_deps += [dependency('appleframeworks', modules : ['Foundation', 'UserNotifications'])]
++    endif
+     contenttype_sources += files('gcontenttype-fdo.c')
+     unix_sources += files('gdesktopappinfo.c')
+     gio_unix_include_headers += files('gdesktopappinfo.h')
+--- /dev/null
++++ b/gio/giosnotificationbackend.m
+@@ -0,0 +1,274 @@
++/*
++ * SPDX-License-Identifier: LGPL-2.1-or-later
++ *
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * This library is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++ * Lesser General Public License for more details.
++ *
++ * You should have received a copy of the GNU Lesser General
++ * Public License along with this library; if not, see <http://www.gnu.org/licenses/>.
++ */
++
++/* GNotification with the notifications of iOS. Written for LibreiOS, after
++ * gcocoanotificationbackend.m by Patrick Griffis.
++ *
++ * iOS starts an app when the person touches its notification, and tells it
++ * which one before main() of the program has run. The shell of the app takes
++ * that message, and calls g_ios_notification_activate(). */
++
++#include "config.h"
++
++#import <Foundation/Foundation.h>
++#import <UserNotifications/UserNotifications.h>
++
++#include "gaction.h"
++#include "gactiongroup.h"
++#include "gapplication.h"
++#include "gbytesicon.h"
++#include "gfile.h"
++#include "gfileicon.h"
++#include "giomodule-priv.h"
++#include "gnotification-private.h"
++#include "gnotificationbackend.h"
++
++#define G_TYPE_IOS_NOTIFICATION_BACKEND (g_ios_notification_backend_get_type ())
++
++typedef GNotificationBackend GIosNotificationBackend;
++typedef GNotificationBackendClass GIosNotificationBackendClass;
++
++GType g_ios_notification_backend_get_type (void);
++G_MODULE_EXPORT gboolean g_ios_notification_activate (const char *action);
++
++G_DEFINE_TYPE_WITH_CODE (GIosNotificationBackend, g_ios_notification_backend, G_TYPE_NOTIFICATION_BACKEND,
++  _g_io_modules_ensure_extension_points_registered ();
++  g_io_extension_point_implement (G_NOTIFICATION_BACKEND_EXTENSION_POINT_NAME, g_define_type_id, "ios", 200))
++
++/* Runs what a touched notification asks for: a detailed action name, or NULL
++ * to only activate the application. Returns FALSE while there is no
++ * application yet; the caller tries again. */
++gboolean
++g_ios_notification_activate (const char *action)
++{
++  GApplication *application = g_application_get_default ();
++  char *name;
++  GVariant *target;
++  GError *error = NULL;
++
++  if (application == NULL || !g_application_get_is_registered (application))
++    return FALSE;
++
++  if (action == NULL)
++    {
++      g_application_activate (application);
++      return TRUE;
++    }
++
++  if (!g_action_parse_detailed_name (action, &name, &target, &error))
++    {
++      g_warning ("Notification action: %s", error->message);
++      g_error_free (error);
++      return TRUE;
++    }
++
++  if (g_str_has_prefix (name, "app."))
++    g_action_group_activate_action (G_ACTION_GROUP (application), name + 4, target);
++  else
++    g_warning ("Notification action does not have \"app.\" prefix");
++
++  g_free (name);
++  g_clear_pointer (&target, g_variant_unref);
++
++  return TRUE;
++}
++
++static gboolean
++g_ios_notification_backend_is_supported (void)
++{
++  return [[NSBundle mainBundle] bundleIdentifier] != nil;
++}
++
++static NSString *
++take_action_name (char     *action,
++                  GVariant *target)
++{
++  char *detailed = g_action_print_detailed_name (action, target);
++  NSString *result = [NSString stringWithUTF8String:detailed];
++
++  g_free (detailed);
++  g_free (action);
++  g_clear_pointer (&target, g_variant_unref);
++
++  return result;
++}
++
++/* iOS takes the file away, so it gets a copy */
++static UNNotificationAttachment *
++get_attachment (GIcon *icon)
++{
++  NSData *data = nil;
++  NSString *extension = @"png";
++  NSString *path;
++
++  if (G_IS_FILE_ICON (icon))
++    {
++      char *file = g_file_get_path (g_file_icon_get_file (G_FILE_ICON (icon)));
++
++      if (file != NULL)
++        {
++          NSString *name = [NSString stringWithUTF8String:file];
++
++          data = [NSData dataWithContentsOfFile:name];
++          if ([[name pathExtension] length] > 0)
++            extension = [name pathExtension];
++        }
++      g_free (file);
++    }
++  else if (G_IS_BYTES_ICON (icon))
++    {
++      gsize size;
++      gconstpointer bytes = g_bytes_get_data (g_bytes_icon_get_bytes (G_BYTES_ICON (icon)), &size);
++
++      data = [NSData dataWithBytes:bytes length:size];
++      if (size > 2 && ((const guchar *) bytes)[0] == 0xff && ((const guchar *) bytes)[1] == 0xd8)
++        extension = @"jpg";
++    }
++
++  if (data == nil)
++    return nil;
++
++  path = [[NSTemporaryDirectory () stringByAppendingPathComponent:[[NSUUID UUID] UUIDString]]
++      stringByAppendingPathExtension:extension];
++  if (![data writeToFile:path atomically:NO])
++    return nil;
++
++  return [UNNotificationAttachment attachmentWithIdentifier:@""
++                                                        URL:[NSURL fileURLWithPath:path]
++                                                    options:nil
++                                                      error:NULL];
++}
++
++static void
++g_ios_notification_backend_send_notification (GNotificationBackend *backend,
++                                              const gchar          *id,
++                                              GNotification        *notification)
++{
++  UNUserNotificationCenter *center = [UNUserNotificationCenter currentNotificationCenter];
++  UNMutableNotificationContent *content = [[[UNMutableNotificationContent alloc] init] autorelease];
++  NSMutableDictionary *actions = [NSMutableDictionary dictionary];
++  NSMutableArray *buttons = [NSMutableArray array];
++  NSMutableArray *labels = [NSMutableArray array];
++  UNNotificationCategory *category = nil;
++  UNNotificationRequest *request;
++  UNNotificationAttachment *attachment;
++  const char *body = g_notification_get_body (notification);
++  char *action, *label;
++  GVariant *target;
++
++  content.title = [NSString stringWithUTF8String:g_notification_get_title (notification)];
++  if (body != NULL)
++    content.body = [NSString stringWithUTF8String:body];
++  if (g_notification_get_priority (notification) == G_NOTIFICATION_PRIORITY_LOW)
++    content.interruptionLevel = UNNotificationInterruptionLevelPassive;
++  else
++    content.sound = [UNNotificationSound defaultSound];
++
++  attachment = get_attachment (g_notification_get_icon (notification));
++  if (attachment != nil)
++    content.attachments = [NSArray arrayWithObject:attachment];
++
++  if (g_notification_get_default_action (notification, &action, &target))
++    [actions setObject:take_action_name (action, target) forKey:@"default"];
++
++  for (guint i = 0; i < g_notification_get_n_buttons (notification); i++)
++    {
++      NSString *key = [NSString stringWithFormat:@"%u", i];
++      NSString *title;
++
++      g_notification_get_button (notification, (int) i, &label, &action, &target);
++      title = [NSString stringWithUTF8String:label];
++      g_free (label);
++      [actions setObject:take_action_name (action, target) forKey:key];
++      [labels addObject:title];
++      /* The program draws with the GPU, which iOS allows only in front */
++      [buttons addObject:[UNNotificationAction actionWithIdentifier:key
++                                                              title:title
++                                                            options:UNNotificationActionOptionForeground]];
++    }
++  content.userInfo = [NSDictionary dictionaryWithObject:actions forKey:@"gnotification"];
++
++  /* iOS knows buttons only as named sets. The actions are in the
++   * notification, so there are as many sets as there are kinds of labels. */
++  if ([buttons count] > 0)
++    {
++      content.categoryIdentifier = [@"gnotification:" stringByAppendingString:[labels componentsJoinedByString:@"\n"]];
++      category = [UNNotificationCategory categoryWithIdentifier:content.categoryIdentifier
++                                                        actions:buttons
++                                              intentIdentifiers:[NSArray array]
++                                                        options:UNNotificationCategoryOptionNone];
++    }
++
++  request = [UNNotificationRequest requestWithIdentifier:id != NULL ? [NSString stringWithUTF8String:id] :
++                                                                      [[NSUUID UUID] UUIDString]
++                                                 content:content
++                                                 trigger:nil];
++
++  /* Asks the person the first time, and answers at once after that */
++  [center requestAuthorizationWithOptions:UNAuthorizationOptionAlert | UNAuthorizationOptionSound |
++                                          UNAuthorizationOptionBadge
++                        completionHandler:^(BOOL granted, NSError *error) {
++    void (^send) (void) = ^{
++      [center addNotificationRequest:request withCompletionHandler:^(NSError *add_error) {
++        if (add_error != nil)
++          g_warning ("Cannot show the notification: %s", [[add_error localizedDescription] UTF8String]);
++      }];
++    };
++
++    if (!granted)
++      {
++        g_message ("The notification is not shown: notifications are turned off for this app");
++        return;
++      }
++
++    if (category == nil)
++      {
++        send ();
++        return;
++      }
++
++    [center getNotificationCategoriesWithCompletionHandler:^(NSSet *known) {
++      if (![known containsObject:category])
++        [center setNotificationCategories:[known setByAddingObject:category]];
++      send ();
++    }];
++  }];
++}
++
++static void
++g_ios_notification_backend_withdraw_notification (GNotificationBackend *backend,
++                                                  const gchar          *id)
++{
++  UNUserNotificationCenter *center = [UNUserNotificationCenter currentNotificationCenter];
++  NSArray *ids = [NSArray arrayWithObject:[NSString stringWithUTF8String:id]];
++
++  [center removePendingNotificationRequestsWithIdentifiers:ids];
++  [center removeDeliveredNotificationsWithIdentifiers:ids];
++}
++
++static void
++g_ios_notification_backend_init (GIosNotificationBackend *backend)
++{
++}
++
++static void
++g_ios_notification_backend_class_init (GIosNotificationBackendClass *klass)
++{
++  klass->is_supported = g_ios_notification_backend_is_supported;
++  klass->send_notification = g_ios_notification_backend_send_notification;
++  klass->withdraw_notification = g_ios_notification_backend_withdraw_notification;
++}

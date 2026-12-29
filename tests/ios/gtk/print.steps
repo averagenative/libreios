@@ -1,0 +1,35 @@
+# examples/gtk-demo on an iPhone 16 Pro: the print dialog of iOS. Saves
+# "Demo pages.pdf" in "On My iPhone", which must not be there before.
+app org.libreios.gtkdemo
+state-file Library/Application Support/data/share/state.ini
+launch
+expect state.window = shown
+wait 1
+touch Menu
+wait 1
+touch Print pages
+see Page 2 of 2
+before-ios 26 touch Cancel
+from-ios 26 touch Close
+expect state.print = cancelled
+wait 1
+touch Menu
+wait 1
+touch Print a PDF
+see Page 1 of 1
+before-ios 26 touch Cancel
+from-ios 26 touch Close
+expect state.print-stream = cancelled
+wait 1
+touch Menu
+wait 1
+touch Print pages
+see Page 2 of 2
+expect state.print = asking
+touch Share
+wait 2
+touch Save to Files
+wait 2
+touch Save
+# for iOS this is printed
+expect state.print = printed

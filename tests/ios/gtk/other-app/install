@@ -1,0 +1,30 @@
+#!/bin/sh
+# install UDID: build the other app and install it on that simulator
+set -e
+udid=${1:?usage: install UDID}
+cd "$(dirname "$0")"
+app=$(mktemp -d)/other.app
+mkdir "$app"
+cat > "$app/Info.plist" <<END
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>org.libreios.otherapp</string>
+<key>CFBundleName</key><string>Other app</string>
+<key>CFBundleExecutable</key><string>other</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleVersion</key><string>1</string>
+<key>CFBundleShortVersionString</key><string>1</string>
+<key>MinimumOSVersion</key><string>16.0</string>
+<key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>
+<key>UILaunchScreen</key><dict/>
+<key>UISupportedInterfaceOrientations</key><array>
+<string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationPortraitUpsideDown</string>
+<string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string></array>
+</dict></plist>
+END
+xcrun -sdk iphonesimulator clang -fobjc-arc -Wall -target "$(uname -m)-apple-ios16.0-simulator" main.m \
+	-framework UIKit -o "$app/other"
+codesign -f -s - "$app" 2>/dev/null
+xcrun simctl install "$udid" "$app"
+rm -r "$(dirname "$app")"

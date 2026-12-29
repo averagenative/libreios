@@ -1,0 +1,31 @@
+# examples/gtk-demo beside other-app on an iPad, see README.md: drag and drop
+app org.libreios.gtkdemo
+state-file Library/Application Support/data/share/state.ini
+launch
+expect state.window = shown
+wait 1
+touch Menu
+wait 1
+touch Drag and drop
+expect state.page = drag
+beside Other app
+app org.libreios.otherapp
+lift-to org.libreios.gtkdemo 550 140 246 700
+app org.libreios.gtkdemo
+expect state.dropped = other app.txt: from another app
+app org.libreios.otherapp
+lift-to org.libreios.gtkdemo 550 260 246 700
+app org.libreios.gtkdemo
+expect state.dropped = text of another app
+app org.libreios.otherapp
+lift-to org.libreios.gtkdemo 550 380 246 700
+app org.libreios.gtkdemo
+expect state.dropped = https://example.org/
+app org.libreios.otherapp
+lift-to org.libreios.gtkdemo 550 500 246 700
+app org.libreios.gtkdemo
+expect state.dropped = picture 60 x 40
+# and out: the other app shows what it got
+lift-to org.libreios.otherapp 246 110 600 900
+app org.libreios.otherapp
+see dragged text

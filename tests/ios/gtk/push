@@ -1,0 +1,38 @@
+#!/bin/sh
+# push - tests messages of a server with examples/push-demo
+# usage: push SIMULATOR-UDID
+# Build examples/push-demo for the simulator first. The app is installed anew:
+# iOS asks for the permission once. UI_BUILD is as for ../run.
+set -eu
+cd "$(dirname "$0")"
+id=org.libreios.pushdemo
+udid=${1:?usage: push SIMULATOR-UDID}
+app=$(ls -d ../../../examples/push-demo/build/libreios/iphonesimulator-*/$id.app | head -1)
+
+send() {
+	printf '{"aps":{"alert":{"title":"%s","body":"From a server"}},"room":"%s"}' "$1" "$1" |
+		xcrun simctl push "$udid" $id - >/dev/null
+}
+runs() { xcrun simctl spawn "$udid" launchctl list | grep "$id" >/dev/null; }
+# at most a minute for each
+until_true() {
+	n=0
+	until "$@"; do
+		n=$((n + 1))
+		[ $n -lt 60 ] || return 1
+		sleep 1
+	done
+}
+has_token() { grep -q '^token=yes' "$data/Library/Application Support/data/share/state.ini" 2>/dev/null; }
+ended() { ! runs; }
+
+xcrun simctl bootstatus "$udid" -b >/dev/null
+xcrun simctl uninstall "$udid" $id 2>/dev/null || true
+xcrun simctl install "$udid" "$app"
+data=$(xcrun simctl get_app_container "$udid" $id data)
+(until_true has_token && send first && until_true ended && send second) &
+sender=$!
+status=0
+../run -s "$udid" push.steps || status=$?
+kill $sender 2>/dev/null || true
+exit $status

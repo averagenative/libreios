@@ -1,0 +1,142 @@
+#!/bin/sh
+# libreios - C programs on GLib as iOS apps
+# Copyright (C) 2026 Ben Doty
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# run -s UDID FILE.steps... - tests installed apps in a simulator; see README.md
+
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+build=${UI_BUILD:-$here/../../build/ios-tests}
+udid=
+if [ "${1:-}" = -s ] && [ $# -gt 2 ]; then
+	udid=$2
+	shift 2
+fi
+if [ -z "$udid" ]; then
+	echo "usage: $0 -s SIMULATOR-UDID FILE.steps..." >&2
+	exit 2
+fi
+
+platform=$(xcrun --sdk iphonesimulator --show-sdk-platform-path)
+runner=$build/Runner.app
+probe=$build/Probe.app
+mkdir -p "$build"
+build=$(cd "$build" && pwd)
+out=$build/out
+rm -rf "$out" "$build/result.xcresult"
+mkdir -p "$out"
+
+compile() {
+	xcrun --sdk iphonesimulator clang -target "$(uname -m)-apple-ios16.0-simulator" -fobjc-arc -fmodules \
+		-fmodules-cache-path="$build/modules" -O1 -g -Wall "$@"
+}
+
+# plist FILE ID NAME PROGRAM TYPE
+plist() {
+	rm -f "$1"
+	plutil -create xml1 "$1"
+	plutil -insert CFBundleIdentifier -string "$2" "$1"
+	plutil -insert CFBundleName -string "$3" "$1"
+	plutil -insert CFBundleExecutable -string "$4" "$1"
+	plutil -insert CFBundlePackageType -string "$5" "$1"
+	plutil -insert CFBundleVersion -string 1 "$1"
+	plutil -insert CFBundleShortVersionString -string 1 "$1"
+}
+
+# Xcode's own runner app, with our tests as its plug-in: no project needed
+if [ ! -e "$build/runner.done" ] || [ "$here/runner.m" -nt "$build/runner.done" ] || [ "$0" -nt "$build/runner.done" ]; then
+	rm -rf "$runner"
+	cp -R "$platform/Developer/Library/Xcode/Agents/XCTRunner.app" "$runner"
+	chmod -R u+w "$runner"
+	plutil -replace CFBundleIdentifier -string org.libreios.ui-tests "$runner/Info.plist"
+	plutil -replace CFBundleExecutable -string XCTRunner "$runner/Info.plist"
+	plutil -replace CFBundleName -string UITests "$runner/Info.plist"
+	mkdir -p "$runner/PlugIns/UITests.xctest"
+	plist "$runner/PlugIns/UITests.xctest/Info.plist" org.libreios.ui-tests.steps UITests UITests BNDL
+	compile -bundle -F "$platform/Developer/Library/Frameworks" -framework XCTest -framework XCUIAutomation \
+		-o "$runner/PlugIns/UITests.xctest/UITests" "$here/runner.m"
+	codesign --force --sign - "$runner/PlugIns/UITests.xctest"
+	codesign --force --sign - "$runner"
+	touch "$build/runner.done"
+fi
+
+tests=$build/ui.xctestrun
+rm -f "$tests"
+plutil -create xml1 "$tests"
+plutil -insert UITests -dictionary "$tests"
+plutil -insert UITests.TestHostPath -string "$runner" "$tests"
+plutil -insert UITests.TestHostBundleIdentifier -string org.libreios.ui-tests "$tests"
+plutil -insert UITests.TestBundlePath -string __TESTHOST__/PlugIns/UITests.xctest "$tests"
+plutil -insert UITests.IsUITestBundle -bool true "$tests"
+plutil -insert UITests.IsXCTRunnerHostedTestBundle -bool true "$tests"
+plutil -insert UITests.UseUITargetAppProvidedByTests -bool true "$tests"
+plutil -insert UITests.TestingEnvironmentVariables -dictionary "$tests"
+
+# variable NAME VALUE: for the runner. PlistBuddy, as app ids have dots
+variable() {
+	/usr/libexec/PlistBuddy -c "Add :UITests:TestingEnvironmentVariables:$1 string $2" "$tests"
+}
+variable DYLD_FRAMEWORK_PATH "$platform/Developer/Library/Frameworks"
+variable DYLD_LIBRARY_PATH "$platform/Developer/usr/lib"
+variable UI_OUT "$out"
+
+xcrun simctl bootstatus "$udid" -b >/dev/null
+steps=
+for file; do
+	file=$(cd "$(dirname "$file")" && pwd)/$(basename "$file")
+	steps="$steps${steps:+
+}$file"
+done
+plutil -insert UITests.TestingEnvironmentVariables.UI_STEPS -string "$steps" "$tests"
+
+for id in $(sed -n 's/^app //p' "$@" | sort -u); do
+	if [ "$id" = org.libreios.probe ]; then
+		mkdir -p "$probe"
+		if [ ! -e "$probe/Probe" ] || [ "$here/probe.m" -nt "$probe/Probe" ]; then
+			plist "$probe/Info.plist" "$id" Probe Probe APPL
+			plutil -insert UILaunchScreen -dictionary "$probe/Info.plist"
+			plutil -insert UISupportedInterfaceOrientations -json '["UIInterfaceOrientationPortrait",
+				"UIInterfaceOrientationLandscapeLeft", "UIInterfaceOrientationLandscapeRight"]' "$probe/Info.plist"
+			compile -framework UIKit -o "$probe/Probe" "$here/probe.m"
+			codesign --force --sign - "$probe"
+		fi
+		xcrun simctl install "$udid" "$probe"
+	fi
+	if data=$(xcrun simctl get_app_container "$udid" "$id" data 2>/dev/null); then
+		variable "UI_DATA_$id" "$data"
+	fi
+done
+
+appearance=$(xcrun simctl ui "$udid" appearance)
+# with a hardware keyboard, as the simulator has by default, iOS hides its own
+keyboard="com.apple.keyboard.preferences AutomaticMinimizationEnabled"
+minimize=$(xcrun simctl spawn "$udid" defaults read $keyboard 2>/dev/null || echo 1)
+[ "$minimize" = 0 ] && minimize=no || minimize=yes
+restore() {
+	xcrun simctl ui "$udid" appearance "$appearance"
+	xcrun simctl spawn "$udid" defaults write $keyboard -bool "$minimize"
+}
+trap restore EXIT
+trap 'exit 1' INT TERM
+xcrun simctl spawn "$udid" defaults write $keyboard -bool no
+# a new simulator explains the keyboard on top of its keys
+xcrun simctl spawn "$udid" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool yes
+
+status=0
+xcodebuild test-without-building -xctestrun "$tests" -destination "platform=iOS Simulator,id=$udid" \
+	-parallel-testing-enabled NO -test-timeouts-enabled YES -maximum-test-execution-time-allowance 120 \
+	-derivedDataPath "$build/derived" -resultBundlePath "$build/result.xcresult" >"$out/log" 2>&1 || status=$?
+
+touch "$out/results"
+cat "$out/results"
+# no test at all, or a runner that crashed, is a failure too
+# the same file twice, or repeated by Xcode after a crash, is one test
+wanted=$(for file in "$@"; do basename "$file"; done | sort -u | wc -l | tr -d ' ')
+passed=$(sed -n 's/^ok  *\([^ ]*\).*/\1/p' "$out/results" | sort -u | wc -l | tr -d ' ')
+if [ "$status" -ne 0 ] || grep -q '^FAIL' "$out/results" || [ "$passed" -ne "$wanted" ]; then
+	[ "$passed" -eq "$wanted" ] || grep -q '^FAIL' "$out/results" || tail -n 30 "$out/log"
+	echo "FAILED: $passed of $wanted passed; pictures and the log are in $out" >&2
+	exit 1
+fi
+echo "passed: $passed; pictures and the log are in $out"

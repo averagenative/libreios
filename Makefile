@@ -23,10 +23,45 @@ build/test-libreios: tests/test-libreios.c $(LIB_SRC) $(wildcard src/*.h) Makefi
 	@mkdir -p build
 	$(CC) $(CFLAGS) -Isrc -o $@ tests/test-libreios.c $(LIB_SRC) $(LIBS)
 
-test: build/test-libreios
+build/test-wordexp: tests/test-wordexp.c shell/c/compat/wordexp.h Makefile
+	@mkdir -p build
+	$(CC) $(CFLAGS) -o $@ tests/test-wordexp.c $(LIBS)
+
+test: build/libreios build/test-libreios build/test-wordexp
 	build/test-libreios
+	build/test-wordexp
+	tests/release
+
+# tests that touch apps in a simulator, see tests/ios/README.md
+ui-test: build/libreios
+	@test -n "$(SIMULATOR)" || { echo "usage: make ui-test SIMULATOR=<udid>" >&2; exit 2; }
+	xcrun simctl bootstatus $(SIMULATOR) -b >/dev/null
+	build/libreios run -s $(SIMULATOR) examples/hello
+	tests/ios/run -s $(SIMULATOR) tests/ios/*.steps
+	@echo "this one must fail:"
+	! tests/ios/run -s $(SIMULATOR) tests/ios/broken/state.steps >build/broken.out
+	grep '^FAIL state.steps:6: expect state.touches = 2' build/broken.out
+
+# the GTK tests that need no keyboard of another language, no answer that iOS
+# asks for only once, and no iPad
+GTK_APPS = examples/gtk-demo examples/adw-demo tests/ios/gtk/test-app
+GTK_STEPS = text copy form files keys video menu names demo life photos settings links clipboard \
+	languages drag print adwaita ends purposes long-menu closed-folder group fonts edge
+GTK_IPAD_STEPS = windows windows-close pointer
+
+ui-test-gtk: build/libreios
+	@test -n "$(SIMULATOR)" || { echo "usage: make ui-test-gtk SIMULATOR=<udid>" >&2; exit 2; }
+	xcrun simctl bootstatus $(SIMULATOR) -b >/dev/null
+	set -e; for app in $(GTK_APPS); do build/libreios run -s $(SIMULATOR) $$app; done
+	tests/ios/run -s $(SIMULATOR) $(GTK_STEPS:%=tests/ios/gtk/%.steps)
+
+ui-test-ipad: build/libreios
+	@test -n "$(SIMULATOR)" || { echo "usage: make ui-test-ipad SIMULATOR=<udid>" >&2; exit 2; }
+	xcrun simctl bootstatus $(SIMULATOR) -b >/dev/null
+	build/libreios run -s $(SIMULATOR) examples/gtk-demo
+	tests/ios/run -s $(SIMULATOR) $(GTK_IPAD_STEPS:%=tests/ios/gtk/%.steps)
 
 clean:
 	rm -rf build
 
-.PHONY: all test clean
+.PHONY: all test ui-test ui-test-gtk ui-test-ipad clean

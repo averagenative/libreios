@@ -1,0 +1,62 @@
+# examples/gtk-demo on an iPhone 16 Pro: files on the clipboard, to the Files
+# app and back. Files must stand in "On My iPhone", with nothing in it; the test
+# leaves one.txt and "two words.txt" there.
+app org.libreios.gtkdemo
+state-file Library/Application Support/data/share/state.ini
+launch
+expect state.window = shown
+wait 3
+touch Menu
+wait 1
+touch Clipboard
+expect state.page = clipboard
+wait 1
+touch Copy files
+expect state.clipboard = Copy files
+wait 1
+end
+
+app com.apple.DocumentsApp
+launch
+wait 3
+long-press 286 570 1.2
+wait 1
+touch Paste
+wait 4
+screenshot files
+long-press 71 210 1.2
+wait 1
+touch Copy
+wait 2
+
+app org.libreios.gtkdemo
+state-file Library/Application Support/data/share/state.ini
+launch
+expect state.window = shown
+# iOS would ask by now if the program had read the clipboard
+wait 4
+screenshot start
+touch Menu
+wait 1
+touch Clipboard
+expect state.page = clipboard
+wait 1
+touch Paste files
+wait 2
+screenshot ask
+answer Don’t Allow Paste
+expect state.files = Clipboard does not contain URIs.
+end
+# iOS asks once in each run
+launch
+expect state.window = shown
+wait 3
+touch Menu
+wait 1
+touch Clipboard
+expect state.page = clipboard
+wait 1
+touch Paste files
+answer Allow Paste
+expect state.files = one.txt
+expect state.content = one.txt

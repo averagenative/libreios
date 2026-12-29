@@ -1,0 +1,20 @@
+# tests/ios/gtk/test-app: permissions that the person allows and refuses, and one
+# that libreios.yaml does not have. The app must be freshly installed.
+app org.libreios.gtktest
+state-file Library/Application Support/data/share/key.ini
+env TEST=permissions
+launch
+expect state.key = none
+wait 1
+touch camera
+answer Allow
+expect state.key = allowed
+touch microphone
+answer Don’t Allow
+expect state.key = refused
+# no second question
+touch microphone
+expect state.count = 7
+expect state.key = refused
+touch contacts
+expect state.key = unknown

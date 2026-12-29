@@ -1,0 +1,24 @@
+--- a/meson.build
++++ b/meson.build
+@@ -23,6 +23,10 @@
+ )
+ 
+ host_system = host_machine.system()
++# iOS as Meson knows it: Darwin with a subsystem
++if host_machine.subsystem() in ['ios', 'ios-simulator']
++  host_system = 'ios'
++endif
+ apple_systems = ['darwin', 'ios', 'tvos', 'visionos', 'watchos']
+ non_macos_apple_systems = ['ios', 'tvos', 'visionos', 'watchos']
+ cc = meson.get_compiler('c')
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -39,7 +39,7 @@
+ 
+ [profile.release]
+ lto = true
+-opt-level = "z"
++opt-level = 3
+ codegen-units = 1
+ panic = "abort"
+ debug = true

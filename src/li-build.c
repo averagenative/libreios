@@ -141,6 +141,7 @@ li_info_plist(
 {
 	const Target *found = find_target(target);
 	GString *text = plist_new();
+	guint i;
 
 	plist_string(text, "CFBundleDevelopmentRegion", "en");
 	plist_string(text, "CFBundleDisplayName", config->name);
@@ -150,7 +151,7 @@ li_info_plist(
 	plist_string(text, "CFBundleName", config->name);
 	plist_string(text, "CFBundlePackageType", "APPL");
 	plist_string(text, "CFBundleShortVersionString", config->version);
-	plist_string(text, "CFBundleVersion", config->version);
+	plist_string(text, "CFBundleVersion", config->build_number != NULL ? config->build_number : config->version);
 	plist_string(text, "MinimumOSVersion", MIN_IOS);
 	g_string_append_printf(text, "\t<key>CFBundleSupportedPlatforms</key><array><string>%s</string></array>\n",
 		found->platform);
@@ -158,21 +159,82 @@ li_info_plist(
 		"\t<key>LSRequiresIPhoneOS</key><true/>\n"
 		"\t<key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>\n"
 		"\t<key>UILaunchScreen</key><dict/>\n"
-		"\t<key>UISupportedInterfaceOrientations</key><array>"
-		"<string>UIInterfaceOrientationPortrait</string>"
-		"<string>UIInterfaceOrientationPortraitUpsideDown</string>"
-		"<string>UIInterfaceOrientationLandscapeLeft</string>"
-		"<string>UIInterfaceOrientationLandscapeRight</string></array>\n");
-	/* iOS ends a program that asks for Face ID without it */
+		"\t<key>UISupportedInterfaceOrientations</key><array>");
+	if (g_strcmp0(config->orientation, "landscape") != 0)
+		g_string_append(text, "<string>UIInterfaceOrientationPortrait</string>"
+			"<string>UIInterfaceOrientationPortraitUpsideDown</string>");
+	if (g_strcmp0(config->orientation, "portrait") != 0)
+		g_string_append(text, "<string>UIInterfaceOrientationLandscapeLeft</string>"
+			"<string>UIInterfaceOrientationLandscapeRight</string>");
+	g_string_append(text, "</array>\n");
+	/* an iPad app beside others must take every direction */
+	if (config->orientation != NULL)
+		g_string_append(text, "\t<key>UIRequiresFullScreen</key><true/>\n");
+	/* also for what iOS shows, as the buttons of the file picker */
+	if (config->languages->len > 0) {
+		g_string_append(text, "\t<key>CFBundleLocalizations</key><array><string>en</string>");
+		for (i = 0; i < config->languages->len; i++) {
+			const gchar *language = g_ptr_array_index(config->languages, i);
+			gchar *tag = g_str_equal(language, "zh_CN") ? g_strdup("zh-Hans") :
+				g_str_equal(language, "zh_TW") ? g_strdup("zh-Hant") :
+				g_strdelimit(g_strndup(language, strcspn(language, "@")), "_", '-');
+
+			g_string_append_printf(text, "<string>%s</string>", tag);
+			g_free(tag);
+		}
+		g_string_append(text, "</array>\n");
+	}
+	/* a mouse is a mouse, not a finger */
+	if (config->kind == LI_KIND_GTK)
+		g_string_append(text, "\t<key>UIApplicationSupportsIndirectInputEvents</key><true/>\n");
+	if (config->kind == LI_KIND_GTK)
+		g_string_append_printf(text, "\t<key>UIApplicationSceneManifest</key><dict>"
+			"<key>UIApplicationSupportsMultipleScenes</key><%s/></dict>\n",
+			g_strcmp0(config->windows, "several") == 0 ? "true" : "false");
+	if (config->push != NULL)
+		g_string_append(text, "\t<key>UIBackgroundModes</key><array><string>remote-notification</string></array>\n");
+	/* iOS ends a program that asks for one of these without it */
+	if (config->camera != NULL)
+		plist_string(text, "NSCameraUsageDescription", config->camera);
+	if (config->microphone != NULL)
+		plist_string(text, "NSMicrophoneUsageDescription", config->microphone);
 	if (config->face_id != NULL)
 		plist_string(text, "NSFaceIDUsageDescription", config->face_id);
 	/* plain http only to this device, and only when the program is in the app */
-	if (config->mode == LI_MODE_LOCAL)
+	if (config->kind == LI_KIND_WEB && config->mode == LI_MODE_LOCAL)
 		g_string_append(text, "\t<key>NSAppTransportSecurity</key><dict>"
 			"<key>NSAllowsLocalNetworking</key><true/>"
 			"<key>NSExceptionDomains</key><dict><key>localhost</key><dict>"
 			"<key>NSIncludesSubdomains</key><true/>"
 			"<key>NSExceptionAllowsInsecureHTTPLoads</key><true/></dict></dict></dict>\n");
+	return plist_end(text);
+}
+
+/* What Apple wants to know of every app: here only why the libraries and the
+ * shell call some functions. What a program collects, its author must say. */
+gchar *
+li_privacy_manifest(void)
+{
+	static const gchar *const reasons[][2] = {
+		/* files of the app, and those that the person picked */
+		{ "FileTimestamp", "<string>C617.1</string><string>3B52.1</string>" },
+		/* timers, and the time between two events */
+		{ "SystemBootTime", "<string>35F9.1</string>" },
+		/* settings of the app itself */
+		{ "UserDefaults", "<string>CA92.1</string>" }
+	};
+	GString *text = plist_new();
+	guint i;
+
+	g_string_append(text, "\t<key>NSPrivacyTracking</key><false/>\n"
+		"\t<key>NSPrivacyTrackingDomains</key><array/>\n"
+		"\t<key>NSPrivacyCollectedDataTypes</key><array/>\n"
+		"\t<key>NSPrivacyAccessedAPITypes</key><array>\n");
+	for (i = 0; i < G_N_ELEMENTS(reasons); i++)
+		g_string_append_printf(text, "\t\t<dict><key>NSPrivacyAccessedAPIType</key>"
+			"<string>NSPrivacyAccessedAPICategory%s</string>"
+			"<key>NSPrivacyAccessedAPITypeReasons</key><array>%s</array></dict>\n", reasons[i][0], reasons[i][1]);
+	g_string_append(text, "\t</array>\n");
 	return plist_end(text);
 }
 
@@ -183,14 +245,21 @@ li_settings_plist(const LiConfig *config)
 	guint i;
 
 	plist_string(text, "name", config->name);
+	if (config->background != NULL)
+		plist_string(text, "background", config->background);
+	if (config->kind == LI_KIND_GTK) {
+		gchar *program = g_path_get_basename(config->target);
+
+		plist_string(text, "program", program);
+		g_free(program);
+		return plist_end(text);
+	}
 	plist_string(text, "mode", config->mode == LI_MODE_SERVER ? "server" : "local");
 	plist_string(text, "path", config->path);
 	if (config->address != NULL)
 		plist_string(text, "address", config->address);
 	if (config->prompt != NULL)
 		plist_string(text, "prompt", config->prompt);
-	if (config->background != NULL)
-		plist_string(text, "background", config->background);
 	if (config->open_printed)
 		plist_string(text, "open", "printed");
 	if (config->mode == LI_MODE_LOCAL) {
@@ -241,27 +310,53 @@ copy_source(
 	return li_run(paths->source, NULL, error, "/bin/bash", "-c", script, "copy", copy, NULL);
 }
 
-/* The compiler of a Make project: it links each program as a library. */
+/* The compiler of a project, @clang with an SDK: it links each program as a
+ * library. */
 static gboolean
 write_compiler(
+	const LiPaths	*paths,
 	const gchar	*path,
+	const gchar	*clang,
 	const Target	*target,
 	GError		**error
 )
 {
+	/* functions that iOS refuses, for programs that use them */
+	gchar *compat = g_build_filename(paths->shell, "c", "compat", NULL);
+	gchar *quoted = g_shell_quote(compat);
+	/* What a library does before main() runs in the order of linking, and it
+	 * can need GLib, which starts there too. */
+	gchar *prefix = g_build_filename(paths->home, "prefix", target->target, NULL);
+	gchar *libraries = g_shell_quote(prefix);
+	/* __FILE__ is in the app, and would show the folders of this Mac */
+	gchar *map = g_strdup_printf("-ffile-prefix-map=%s=.", paths->source);
+	gchar *short_paths = g_shell_quote(map);
 	gchar *text = g_strdup_printf(
 		"#!/bin/bash\n"
 		"# written by libreios build\n"
-		"link=1\n"
+		"link=1 shared=0\n"
 		"for arg in \"$@\"; do\n"
-		"\tcase $arg in -c|-S|-E|-M|-MM|-fsyntax-only|-shared|-dynamiclib|--version|-v|-print-*) link=0 ;; esac\n"
+		"\tcase $arg in\n"
+		"\t-shared|-dynamiclib|-bundle) shared=1 ;;\n"
+		"\t-c|-S|-E|-M|-MM|-fsyntax-only|--version|-v|-print-*) link=0 ;;\n"
+		"\tesac\n"
 		"done\n"
 		"extra=()\n"
-		"((link)) && extra=(-dynamiclib -install_name @rpath/Program.framework/Program)\n"
-		"exec /usr/bin/xcrun --sdk %s clang -target %s \"$@\" ${extra[@]+\"${extra[@]}\"}\n",
-		target->sdk, target->triple);
+		"((link && !shared)) && extra=(-dynamiclib -install_name @rpath/Program.framework/Program)\n"
+		"first=()\n"
+		"for lib in glib gobject; do\n"
+		"\t((link)) && [ -f %s/lib/lib$lib-2.0.a ] && first+=(%s/lib/lib$lib-2.0.a)\n"
+		"done\n"
+		"exec /usr/bin/xcrun --sdk %s %s -target %s %s -isystem %s ${first[@]+\"${first[@]}\"} \"$@\" ${extra[@]+\"${extra[@]}\"}\n",
+		libraries, libraries, target->sdk, clang, target->triple, short_paths, quoted);
 	gboolean ok = g_file_set_contents(path, text, -1, error) && g_chmod(path, 0755) == 0;
 
+	g_free(short_paths);
+	g_free(map);
+	g_free(libraries);
+	g_free(prefix);
+	g_free(quoted);
+	g_free(compat);
 	g_free(text);
 	return ok;
 }
@@ -324,7 +419,7 @@ build_make(
 	g_ptr_array_add(argv, g_strdup(config->target));
 	g_ptr_array_add(argv, NULL);
 
-	if (copy_source(paths, copy, error) && write_compiler(compiler, target, error) &&
+	if (copy_source(paths, copy, error) && write_compiler(paths, compiler, "clang", target, error) &&
 	    write_pkg_config(tools, error) &&
 	    run_argv(copy, env, (gchar **)argv->pdata, NULL, error))
 		program = g_build_filename(copy, config->target, NULL);
@@ -337,6 +432,52 @@ build_make(
 	g_free(prefix);
 	g_free(compiler);
 	g_free(copy);
+	return program;
+}
+
+/* Where Meson put the program: in the folder of the meson.build that has it.
+ * Free it with g_free(). */
+static gchar *
+find_program(
+	const LiConfig	 *config,
+	const gchar	 *build,
+	gchar		**env,
+	GError		**error
+)
+{
+	const gchar *argv[] = { "ninja", "-C", build, "-t", "targets", "all", NULL };
+	/* a shared_library('NAME') is libNAME.dylib */
+	gchar *library = g_strdup_printf("lib%s.dylib", config->target);
+	gchar *listing = NULL;
+	gchar *program = NULL;
+	gchar **lines;
+	guint i;
+
+	if (run_argv(NULL, env, (gchar **)argv, &listing, error)) {
+		lines = g_strsplit(listing, "\n", -1);
+		for (i = 0; program == NULL && lines[i] != NULL; i++) {
+			gchar *end = strstr(lines[i], ": ");
+			gchar *name;
+
+			/* not "phony", a name for another target */
+			if (end == NULL || g_str_equal(end, ": phony"))
+				continue;
+			*end = '\0';
+			name = g_path_get_basename(lines[i]);
+			if (g_str_equal(name, config->target) || g_str_equal(name, library)) {
+				program = g_build_filename(build, lines[i], NULL);
+				if (!g_file_test(program, G_FILE_TEST_IS_REGULAR))
+					g_clear_pointer(&program, g_free);
+			}
+			g_free(name);
+		}
+		g_strfreev(lines);
+		if (program == NULL)
+			g_set_error(error, LI_CONFIG_ERROR, LI_CONFIG_ERROR_INVALID,
+				"the build made no program %s", config->target);
+	}
+	g_free(listing);
+	g_free(library);
 	return program;
 }
 
@@ -354,14 +495,19 @@ build_meson(
 	gchar *cross_target = g_strdup_printf("%s/cross/%s.ini", paths->shell, target->target);
 	gchar *cross_ios = g_build_filename(paths->shell, "cross", "ios.ini", NULL);
 	gchar *cross_app = g_build_filename(paths->work, "app.ini", NULL);
+	gchar *cc = g_build_filename(paths->work, "libreios-cc", NULL);
+	gchar *cxx = g_build_filename(paths->work, "libreios-c++", NULL);
 	gchar *text = g_strdup_printf("[properties]\npkg_config_libdir = ['%s/lib/pkgconfig', '%s/share/pkgconfig']\n"
-		"[built-in options]\nc_link_args = ['-Wl,-install_name,@rpath/Program.framework/Program']\n", prefix, prefix);
+		"[binaries]\nc = '%s'\nobjc = '%s'\ncpp = '%s'\nobjcpp = '%s'\n"
+		"[built-in options]\nc_link_args = ['-Wl,-install_name,@rpath/Program.framework/Program']\n",
+		prefix, prefix, cc, cc, cxx, cxx);
 	gchar *path = g_strdup_printf("%s/tools/bin:%s/prefix/host/bin:%s", paths->home, paths->home, g_getenv("PATH"));
 	gchar **env = g_environ_setenv(g_get_environ(), "PATH", path, TRUE);
 	gchar *meson = g_build_filename(paths->home, "tools", "bin", "meson", NULL);
 	GPtrArray *argv = g_ptr_array_new();
 	gchar *program = NULL;
-	gboolean ok = g_file_set_contents(cross_app, text, -1, error);
+	gboolean ok = g_file_set_contents(cross_app, text, -1, error) &&
+		write_compiler(paths, cc, "clang", target, error) && write_compiler(paths, cxx, "clang++", target, error);
 	guint i;
 
 	if (ok && !g_file_test(ninja, G_FILE_TEST_EXISTS)) {
@@ -381,21 +527,15 @@ build_meson(
 		ok = run_argv(NULL, env, (gchar **)argv->pdata, NULL, error);
 	}
 	if (ok && li_run(NULL, env, error, meson, "compile", "-C", build, config->target, NULL)) {
-		/* a shared_library('NAME') is libNAME.dylib */
-		gchar *file = g_strdup_printf("lib%s.dylib", config->target);
-
-		program = g_build_filename(build, file, NULL);
-		if (!g_file_test(program, G_FILE_TEST_EXISTS)) {
-			g_free(program);
-			program = g_build_filename(build, config->target, NULL);
-		}
-		g_free(file);
+		program = find_program(config, build, env, error);
 	}
 	g_ptr_array_unref(argv);
 	g_free(meson);
 	g_strfreev(env);
 	g_free(path);
 	g_free(text);
+	g_free(cxx);
+	g_free(cc);
 	g_free(cross_app);
 	g_free(cross_ios);
 	g_free(cross_target);
@@ -498,6 +638,35 @@ add_icon(
 	return ok;
 }
 
+/* An app that does not use push does not get the right to it either. */
+static gboolean
+narrow_push(
+	const LiConfig	*config,
+	const gchar	*rights,
+	GError		**error
+)
+{
+	const gchar *argv[] = { "/usr/bin/plutil", "-extract", "aps-environment", "raw", "-o", "-", rights, NULL };
+	gchar *allowed = NULL;
+	gint status = -1;
+	/* plutil complains when there is none, which is no problem */
+	gboolean has_push = g_spawn_sync(NULL, (gchar **)argv, NULL, G_SPAWN_STDERR_TO_DEV_NULL, NULL, NULL,
+		&allowed, NULL, &status, NULL) && status == 0;
+	gboolean ok = TRUE;
+
+	if (config->push == NULL) {
+		if (has_push)
+			ok = li_run(NULL, NULL, error, "/usr/bin/plutil", "-remove", "aps-environment", rights, NULL);
+	} else if (!has_push || !g_str_equal(g_strstrip(allowed), config->push)) {
+		g_set_error(error, LI_CONFIG_ERROR, LI_CONFIG_ERROR_INVALID,
+			"app.push is %s, but the provisioning profile allows %s", config->push,
+			has_push ? allowed : "no push");
+		ok = FALSE;
+	}
+	g_free(allowed);
+	return ok;
+}
+
 /* A profile may allow every Keychain group of the team and, for some, every
  * app id; the app's signature names the one it is. */
 static gboolean
@@ -518,7 +687,8 @@ narrow_rights(
 		return FALSE;
 	id = g_strdup_printf("%s.%s", g_strstrip(team), config->id);
 	groups = g_strdup_printf("[\"%s\"]", id);
-	ok = li_run(NULL, NULL, error, "/usr/bin/plutil", "-replace", "application-identifier", "-string", id,
+	ok = narrow_push(config, rights, error) &&
+		li_run(NULL, NULL, error, "/usr/bin/plutil", "-replace", "application-identifier", "-string", id,
 			rights, NULL) &&
 		li_run(NULL, NULL, error, "/usr/bin/plutil", "-replace", "keychain-access-groups", "-json", groups,
 			rights, NULL);
@@ -583,7 +753,315 @@ write_simulator_rights(
 	plist_string(text, "application-identifier", id);
 	g_string_append_printf(text, "\t<key>keychain-access-groups</key><array><string>%s</string></array>\n", id);
 	g_free(id);
+	if (config->push != NULL)
+		plist_string(text, "aps-environment", config->push);
 	return write_file(paths->work, "simulator.plist", plist_end(text), error);
+}
+
+/* The executable of the .app: one of the two shells. */
+static gboolean
+compile_shell(
+	const LiConfig	*config,
+	const LiPaths	*paths,
+	const Target	*target,
+	const gchar	*executable,
+	GError		**error
+)
+{
+	const gchar *common[] = { "/usr/bin/xcrun", "--sdk", target->sdk, "clang", "-target", target->triple, "-O2",
+		"-framework", "UIKit", "-framework", "Foundation", "-framework", "CoreGraphics", "-o", executable };
+	gchar *dir = g_build_filename(paths->shell, "ios", NULL);
+	gchar *prefix = g_build_filename(paths->home, "prefix", target->target, NULL);
+	GPtrArray *argv = g_ptr_array_new_with_free_func(g_free);
+	gboolean ok;
+	guint i;
+
+	for (i = 0; i < G_N_ELEMENTS(common); i++)
+		g_ptr_array_add(argv, g_strdup(common[i]));
+	g_ptr_array_add(argv, g_build_filename(dir, "program.m", NULL));
+	if (config->kind == LI_KIND_GTK) {
+		/* GLib's headers only: the program has the library */
+		g_ptr_array_add(argv, g_strdup("-isystem"));
+		g_ptr_array_add(argv, g_build_filename(prefix, "include", "glib-2.0", NULL));
+		g_ptr_array_add(argv, g_strdup("-isystem"));
+		g_ptr_array_add(argv, g_build_filename(prefix, "lib", "glib-2.0", "include", NULL));
+		g_ptr_array_add(argv, g_build_filename(dir, "gtk.m", NULL));
+		g_ptr_array_add(argv, g_build_filename(dir, "loop.m", NULL));
+		g_ptr_array_add(argv, g_build_filename(dir, "notify.m", NULL));
+		g_ptr_array_add(argv, g_strdup("-framework"));
+		g_ptr_array_add(argv, g_strdup("UserNotifications"));
+	} else {
+		g_ptr_array_add(argv, g_strdup("-fobjc-arc"));
+		g_ptr_array_add(argv, g_strdup("-framework"));
+		g_ptr_array_add(argv, g_strdup("WebKit"));
+		g_ptr_array_add(argv, g_build_filename(dir, "shell.m", NULL));
+	}
+	if (g_str_equal(target->sdk, "iphonesimulator"))
+		g_ptr_array_add(argv, g_strdup_printf("-Wl,-sectcreate,__TEXT,__entitlements,%s/simulator.plist",
+			paths->work));
+	g_ptr_array_add(argv, NULL);
+	ok = run_argv(NULL, NULL, (gchar **)argv->pdata, NULL, error);
+	g_ptr_array_unref(argv);
+	g_free(prefix);
+	g_free(dir);
+	return ok;
+}
+
+/* GTK reads its settings, and those of the program, from one compiled file.
+ * The program can have its own, installed by Meson or in assets/share/glib-2.0/schemas. */
+static gboolean
+add_schemas(
+	const LiPaths	*paths,
+	const Target	*target,
+	const gchar	*assets,
+	GError		**error
+)
+{
+	gchar *compiler = g_build_filename(paths->home, "prefix", "host", "bin", "glib-compile-schemas", NULL);
+	gchar *from = g_build_filename(paths->home, "prefix", target->target, "share", "glib-2.0", "schemas", ".", NULL);
+	gchar *to = g_build_filename(assets, "share", "glib-2.0", "schemas", NULL);
+	gboolean ok;
+
+	g_mkdir_with_parents(to, 0755);
+	ok = li_run(NULL, NULL, error, "/bin/cp", "-R", from, to, NULL) &&
+		li_run(NULL, NULL, error, compiler, "--strict", to, NULL);
+	g_free(to);
+	g_free(from);
+	g_free(compiler);
+	return ok;
+}
+
+/* The translations of the libraries, and those that the program builds as
+ * DIR/LANGUAGE/LC_MESSAGES/NAME.mo, as Meson's i18n.gettext() does. */
+static gboolean
+add_languages(
+	const LiConfig	*config,
+	const LiPaths	*paths,
+	const Target	*target,
+	const gchar	*assets,
+	GError		**error
+)
+{
+	gchar *build = g_build_filename(paths->work, "meson", NULL);
+	gchar *ninja = g_build_filename(paths->home, "tools", "bin", "ninja", NULL);
+	gchar *query[] = { ninja, "-C", build, "-t", "targets", "all", NULL };
+	gchar *listing = NULL;
+	gchar **lines = NULL;
+	gboolean ok = TRUE;
+	guint i, j;
+
+	if (config->languages->len > 0 && g_str_equal(config->system, "meson")) {
+		ok = run_argv(NULL, NULL, query, &listing, error);
+		if (ok)
+			lines = g_strsplit(listing, "\n", -1);
+	}
+	for (i = 0; ok && i < config->languages->len; i++) {
+		const gchar *language = g_ptr_array_index(config->languages, i);
+		gchar *from = g_build_filename(paths->home, "prefix", target->target, "share", "locale", language,
+			"LC_MESSAGES", NULL);
+		gchar *to = g_build_filename(assets, "share", "locale", language, "LC_MESSAGES", NULL);
+		gchar *part = g_strdup_printf("/%s/LC_MESSAGES/", language);
+
+		g_mkdir_with_parents(to, 0755);
+		if (g_file_test(from, G_FILE_TEST_IS_DIR)) {
+			gchar *all = g_build_filename(from, ".", NULL);
+
+			ok = li_run(NULL, NULL, error, "/bin/cp", "-R", all, to, NULL);
+			g_free(all);
+		}
+		for (j = 0; ok && lines != NULL && lines[j] != NULL; j++) {
+			gchar *end = strstr(lines[j], ".mo: ");
+			gchar *name, *file;
+
+			if (end == NULL || strstr(lines[j], part) == NULL)
+				continue;
+			name = g_strndup(lines[j], end - lines[j] + 3);
+			file = g_build_filename(build, name, NULL);
+			ok = li_run(NULL, NULL, error, ninja, "-C", build, name, NULL) &&
+				li_run(NULL, NULL, error, "/bin/cp", file, to, NULL);
+			g_free(file);
+			g_free(name);
+		}
+		g_free(part);
+		g_free(to);
+		g_free(from);
+	}
+	g_strfreev(lines);
+	g_free(listing);
+	g_free(ninja);
+	g_free(build);
+	return ok;
+}
+
+/* What the project installs for itself: settings, icons, other data. */
+static gboolean
+add_data(
+	const LiPaths	*paths,
+	const gchar	*assets,
+	GError		**error
+)
+{
+	gchar *build = g_build_filename(paths->work, "meson", NULL);
+	gchar *script = g_build_filename(paths->shell, "install-data.py", NULL);
+	gchar *meson = g_build_filename(paths->home, "tools", "bin", "meson", NULL);
+	gchar *path = g_strdup_printf("%s/tools/bin:%s/prefix/host/bin:%s", paths->home, paths->home, g_getenv("PATH"));
+	gchar **env = g_environ_setenv(g_get_environ(), "PATH", path, TRUE);
+	gboolean ok = li_run(NULL, env, error, meson, "runpython", script, build, assets, NULL);
+
+	g_strfreev(env);
+	g_free(path);
+	g_free(meson);
+	g_free(script);
+	g_free(build);
+	return ok;
+}
+
+/* The symbolic icons that GTK programs name; GTK itself has only a few. */
+static gboolean
+add_icons(
+	const LiPaths	*paths,
+	const Target	*target,
+	const gchar	*assets,
+	GError		**error
+)
+{
+	gchar *from = g_build_filename(paths->home, "prefix", target->target, "share", "icons", ".", NULL);
+	gchar *to = g_build_filename(assets, "share", "icons", NULL);
+	gboolean ok;
+
+	g_mkdir_with_parents(to, 0755);
+	ok = li_run(NULL, NULL, error, "/bin/cp", "-R", from, to, NULL);
+	g_free(to);
+	g_free(from);
+	return ok;
+}
+
+static gboolean
+copy_as(
+	const gchar	*file,
+	const gchar	*dir,
+	const gchar	*name,
+	GError		**error
+)
+{
+	gchar *path = g_build_filename(dir, name, NULL);
+	gboolean ok = li_run(NULL, NULL, error, "/bin/cp", file, path, NULL);
+
+	g_free(path);
+	return ok;
+}
+
+/* Apple refuses an app that can ask for the free space of the disk and does not
+ * say why. GLib can, for a program that wants it, and only its author knows. */
+static void
+warn_disk_space(const gchar *app)
+{
+	static const gchar script[] =
+		"program=$1/Frameworks/Program.framework/Program\n"
+		"[ -f \"$program\" ] && xcrun nm -u \"$program\" | grep -Eq '^_f?statv?fs$' &&\n"
+		"! grep -q NSPrivacyAccessedAPICategoryDiskSpace \"$1/PrivacyInfo.xcprivacy\" && echo missing || true\n";
+	gchar *argv[] = { (gchar *)"/bin/sh", (gchar *)"-c", (gchar *)script, (gchar *)"sh", (gchar *)app, NULL };
+	gchar *found = NULL;
+
+	if (run_argv(NULL, NULL, argv, &found, NULL) && strstr(found, "missing") != NULL)
+		g_printerr("libreios: the program can ask for the free space of the disk, and the App Store wants\n"
+			"a reason: see \"A release\" in README.md about app.privacy\n");
+	g_free(found);
+}
+
+/* What Xcode writes about itself; the App Store refuses an app without it. */
+static gboolean
+add_tools(
+	const Target	*target,
+	const gchar	*app,
+	GError		**error
+)
+{
+	static const gchar script[] =
+		"set -e; sdk=$1 plist=$2\n"
+		"version=$(xcrun --sdk $sdk --show-sdk-version) build=$(xcrun --sdk $sdk --show-sdk-build-version)\n"
+		"xcode=$(xcodebuild -version)\n"
+		"number=$(echo \"$xcode\" | awk 'NR == 1 { split($2, v, \".\"); printf \"%02d%d%d\", v[1], v[2], v[3] }')\n"
+		"put() { plutil -replace $1 -string \"$2\" \"$plist\"; }\n"
+		"put BuildMachineOSBuild $(sw_vers -buildVersion)\n"
+		"put DTCompiler com.apple.compilers.llvm.clang.1_0\n"
+		"put DTPlatformName $sdk\nput DTPlatformVersion $version\nput DTPlatformBuild $build\n"
+		"put DTSDKName $sdk$version\nput DTSDKBuild $build\n"
+		"put DTXcode $number\nput DTXcodeBuild $(echo \"$xcode\" | awk 'NR == 2 { print $3 }')\n";
+	gchar *plist = g_build_filename(app, "Info.plist", NULL);
+	gboolean ok = li_run(NULL, NULL, error, "/bin/sh", "-c", script, "sh", target->sdk, plist, NULL);
+
+	g_free(plist);
+	return ok;
+}
+
+/* Whether PROFILE is one for distribution that is still valid. A development
+ * profile lets a debugger into the app. */
+static gboolean
+check_release_profile(
+	const gchar	*profile,
+	GError		**error
+)
+{
+	static const gchar script[] =
+		"plist=$(security cms -D -i \"$1\") || { echo unreadable; exit 0; }\n"
+		"get() { echo \"$plist\" | plutil -extract \"$1\" raw -o - - 2>/dev/null; }\n"
+		"[ \"$(get Entitlements.get-task-allow)\" != true ] || { echo development; exit 0; }\n"
+		"[ \"$(get ExpirationDate)\" \\> \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\" ] || echo expired\n";
+	gchar *argv[] = { (gchar *)"/bin/sh", (gchar *)"-c", (gchar *)script, (gchar *)"sh", (gchar *)profile, NULL };
+	gchar *problem = NULL;
+	gboolean ok;
+
+	if (!run_argv(NULL, NULL, argv, &problem, error))
+		return FALSE;
+	ok = g_strstrip(problem)[0] == '\0';
+	if (!ok)
+		g_set_error(error, LI_CONFIG_ERROR, LI_CONFIG_ERROR_INVALID, "release.profile is %s: %s",
+			g_str_equal(problem, "development") ? "for development, not for distribution" : problem, profile);
+	g_free(problem);
+	return ok;
+}
+
+/* Returns: (nullable): the path of the .ipa; free it with g_free() */
+gchar *
+li_release(
+	LiConfig	*config,
+	const LiPaths	*paths,
+	GError		**error
+)
+{
+	gchar *app, *ipa, *payload;
+	gboolean ok;
+
+	if (config->release_identity == NULL) {
+		g_set_error_literal(error, LI_CONFIG_ERROR, LI_CONFIG_ERROR_INVALID,
+			"a release needs release.identity and release.profile");
+		return NULL;
+	}
+	if (!check_release_profile(config->release_profile, error))
+		return NULL;
+	g_free(config->identity);
+	g_free(config->profile);
+	config->identity = g_strdup(config->release_identity);
+	config->profile = g_strdup(config->release_profile);
+	app = li_build(config, paths, error);
+	if (app == NULL)
+		return NULL;
+
+	warn_disk_space(app);
+	ipa = g_strdup_printf("%s/%s-%s.ipa", paths->work, config->id,
+		config->build_number != NULL ? config->build_number : config->version);
+	payload = g_build_filename(paths->work, "release", "Payload", NULL);
+	ok = li_run(NULL, NULL, error, "/usr/bin/codesign", "--verify", "--strict", "--deep", app, NULL) &&
+		li_run(NULL, NULL, error, "/bin/rm", "-rf", payload, ipa, NULL);
+	g_mkdir_with_parents(payload, 0755);
+	ok = ok && li_run(NULL, NULL, error, "/bin/cp", "-R", app, payload, NULL) &&
+		li_run(NULL, NULL, error, "/usr/bin/ditto", "-c", "-k", "--norsrc", "--keepParent", payload, ipa, NULL);
+	g_free(payload);
+	g_free(app);
+	if (!ok)
+		g_clear_pointer(&ipa, g_free);
+	return ipa;
 }
 
 /* Returns: (nullable): the path of the .app; free it with g_free() */
@@ -597,9 +1075,7 @@ li_build(
 	const Target *target = find_target(paths->target);
 	gchar *app;
 	gchar *executable;
-	gchar *source;
 	gchar *assets;
-	gchar *rights;
 	gboolean ok;
 	guint i;
 
@@ -609,9 +1085,7 @@ li_build(
 	}
 	app = g_strdup_printf("%s/%s.app", paths->work, config->id);
 	executable = g_build_filename(app, "App", NULL);
-	source = g_build_filename(paths->shell, "ios", "shell.m", NULL);
 	assets = g_build_filename(app, "assets", NULL);
-	rights = g_strdup_printf("-Wl,-sectcreate,__TEXT,__entitlements,%s/simulator.plist", paths->work);
 
 	/* the .app is made again each time: no file of an older build stays */
 	g_mkdir_with_parents(paths->work, 0755);
@@ -627,21 +1101,26 @@ li_build(
 	}
 	ok = ok && write_file(app, "Info.plist", li_info_plist(config, target->target), error) &&
 		write_file(app, "libreios.plist", li_settings_plist(config), error) &&
+		(config->privacy != NULL ?
+			copy_as(config->privacy, app, "PrivacyInfo.xcprivacy", error) :
+			write_file(app, "PrivacyInfo.xcprivacy", li_privacy_manifest(), error)) &&
 		write_simulator_rights(config, paths, error) &&
-		li_run(NULL, NULL, error, "/usr/bin/xcrun", "--sdk", target->sdk, "clang", "-target", target->triple,
-			"-O2", "-fobjc-arc", source, "-framework", "UIKit", "-framework", "WebKit", "-framework",
-			"Foundation", "-framework", "CoreGraphics", "-o", executable,
-			g_str_equal(target->sdk, "iphonesimulator") ? rights : NULL, NULL);
+		compile_shell(config, paths, target, executable, error);
 	if (ok && config->assets->len > 0)
 		g_mkdir_with_parents(assets, 0755);
 	for (i = 0; ok && i < config->assets->len; i++)
 		ok = li_run(NULL, NULL, error, "/bin/cp", "-RL", g_ptr_array_index(config->assets, i), assets, NULL);
+	if (ok && config->kind == LI_KIND_GTK && !g_str_equal(config->system, "make"))
+		ok = add_data(paths, assets, error);
+	if (ok && config->kind == LI_KIND_GTK)
+		ok = add_schemas(paths, target, assets, error) && add_icons(paths, target, assets, error) &&
+			add_languages(config, paths, target, assets, error);
 	if (ok && config->icon != NULL)
 		ok = add_icon(config, paths, target, app, error);
+	if (ok && g_str_equal(target->sdk, "iphoneos"))
+		ok = add_tools(target, app, error);
 	ok = ok && sign(config, paths, target, app, error);
-	g_free(rights);
 	g_free(assets);
-	g_free(source);
 	g_free(executable);
 	if (!ok) {
 		g_free(app);

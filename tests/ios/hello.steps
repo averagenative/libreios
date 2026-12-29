@@ -1,0 +1,24 @@
+# examples/hello shows a web page of a C program
+app org.libreios.hello
+launch
+see Hello from C main()
+tree start
+screenshot start
+
+# the page has no controls: these must not end the app
+tap 200 400
+flick 200 600 200 200
+pinch 2
+expect keyboard.shown = 0
+
+rotate landscape-left
+expect window.width > window.height
+screenshot landscape
+rotate portrait
+expect window.height > window.width
+
+appearance dark
+background
+return
+see Hello from C main()
+end

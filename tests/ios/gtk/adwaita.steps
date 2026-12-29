@@ -1,0 +1,30 @@
+# examples/adw-demo on an iPhone 16 Pro: a page in place of the list, a toast,
+# back by dragging from the edge, and a dialog from below
+app org.libreios.adwdemo
+state-file Library/Application Support/data/share/state.ini
+appearance light
+launch
+expect state.window = shown
+expect state.layout = narrow
+# until the first picture
+wait 3
+tap 200 190
+expect state.page = Favourites
+expect state.content = yes
+wait 1
+screenshot page
+tap 200 602
+expect state.toast = shown
+wait 1
+screenshot toast
+drag 4 400 380 400
+expect state.content = no
+wait 1
+tap 378 85
+expect state.dialog = shown
+wait 1
+screenshot dialog
+appearance dark
+wait 2
+screenshot dark
+appearance light

@@ -1,0 +1,40 @@
+# examples/gtk-demo on an iPhone 16 Pro: a file dialog for images shows the
+# photos, with no question for permission. The simulator's own photos are enough.
+app org.libreios.gtkdemo
+state-file Library/Application Support/data/share/state.ini
+launch
+expect state.window = shown
+# cancel
+touch Menu
+wait 1
+touch Photo
+before-ios 26 see Add
+from-ios 26 see Done
+wait 3
+touch Cancel
+expect state.files = dismissed
+# two at once
+wait 1
+touch Menu
+wait 1
+touch Photo
+before-ios 26 see Add
+from-ios 26 see Done
+wait 3
+tap 200 410
+tap 335 410
+wait 1
+before-ios 26 touch Add
+from-ios 26 touch Done
+expect state.size > 1000
+expect state.files != dismissed
+# pull the sheet down
+wait 1
+touch Menu
+wait 1
+touch Photo
+before-ios 26 see Add
+from-ios 26 see Done
+wait 3
+flick 200 82 200 800
+expect state.files = dismissed

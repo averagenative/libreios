@@ -1,0 +1,200 @@
+--- a/meson.build
++++ b/meson.build
+@@ -49,7 +49,9 @@
+ ])
+ 
+ target_system = host_machine.system()
+-if target_system == 'darwin'
++if target_system == 'darwin' and host_machine.subsystem().startswith('ios')
++  target_system = 'ios'
++elif target_system == 'darwin'
+   appleframework_modules = [
+     'AppKit',
+     'Foundation',
+--- a/src/meson.build
++++ b/src/meson.build
+@@ -359,7 +359,17 @@
+   config_h.set('_ADW_EXTERN', '__attribute__((visibility("default"))) extern')
+ endif
+ 
+-if target_system == 'darwin'
++if target_system == 'ios'
++  # GTK's own copies of these are in the same program
++  foreach name : ['_gtk_builder_check_parent', '_gtk_builder_error_unhandled_tag',
++                  '_gtk_builder_parser_translate', '_gtk_builder_prefix_error',
++                  'gtk_buildable_child_deprecation_warning']
++    libadwaita_c_args += '-D@0@=adw_copy_of_@0@'.format(name)
++  endforeach
++  libadwaita_private_sources += [
++    'adw-settings-impl-ios.c',
++  ]
++elif target_system == 'darwin'
+   libadwaita_deps += appleframeworks_dep
+   libadwaita_private_sources += [
+     'adw-settings-impl-macos.c',
+--- a/src/adw-main.c
++++ b/src/adw-main.c
+@@ -41,6 +41,11 @@
+ }
+ #endif
+ 
++#ifdef GDK_WINDOWING_IOS
++GResource *adw_get_resource (void);
++GResource *adw_stylesheet_get_resource (void);
++#endif
++
+ static gboolean adw_initialized = FALSE;
+ static gboolean adw_adaptive_preview = FALSE;
+ 
+@@ -83,6 +88,12 @@
+ 
+   gtk_init ();
+ 
++#ifdef GDK_WINDOWING_IOS
++  /* From a static library, the linker takes only the files that are used */
++  g_assert (adw_get_resource () != NULL);
++  g_assert (adw_stylesheet_get_resource () != NULL);
++#endif
++
+   bind_textdomain_codeset (GETTEXT_PACKAGE, "UTF-8");
+ #ifdef G_OS_WIN32
+   bindtextdomain (GETTEXT_PACKAGE, adw_get_localedir ());
+--- a/src/adw-settings-impl-private.h
++++ b/src/adw-settings-impl-private.h
+@@ -61,7 +61,17 @@
+ 
+ gboolean adw_get_disable_portal (void);
+ 
+-#ifdef __APPLE__
++#ifdef GDK_WINDOWING_IOS
++#define ADW_TYPE_SETTINGS_IMPL_IOS (adw_settings_impl_ios_get_type())
++
++G_DECLARE_FINAL_TYPE (AdwSettingsImplIOS, adw_settings_impl_ios, ADW, SETTINGS_IMPL_IOS, AdwSettingsImpl)
++
++AdwSettingsImpl *adw_settings_impl_ios_new (gboolean enable_color_scheme,
++                                           gboolean enable_high_contrast,
++                                           gboolean enable_accent_colors,
++                                           gboolean enable_document_font_name,
++                                           gboolean enable_monospace_font_name) G_GNUC_WARN_UNUSED_RESULT;
++#elif defined(__APPLE__)
+ #define ADW_TYPE_SETTINGS_IMPL_MACOS (adw_settings_impl_macos_get_type())
+ 
+ G_DECLARE_FINAL_TYPE (AdwSettingsImplMacOS, adw_settings_impl_macos, ADW, SETTINGS_IMPL_MACOS, AdwSettingsImpl)
+--- a/src/adw-settings.c
++++ b/src/adw-settings.c
+@@ -250,7 +250,13 @@
+ 
+   init_debug (self, &found_color_scheme, &found_high_contrast, &found_accent_colors);
+ 
+-#ifdef __APPLE__
++#ifdef GDK_WINDOWING_IOS
++  self->platform_impl = adw_settings_impl_ios_new (!found_color_scheme,
++                                                   !found_high_contrast,
++                                                   !found_accent_colors,
++                                                   !found_document_font_name,
++                                                   !found_monospace_font_name);
++#elif defined(__APPLE__)
+   self->platform_impl = adw_settings_impl_macos_new (!found_color_scheme,
+                                                      !found_high_contrast,
+                                                      !found_accent_colors,
+--- /dev/null
++++ b/src/adw-settings-impl-ios.c
+@@ -0,0 +1,98 @@
++/*
++ * SPDX-License-Identifier: LGPL-2.1-or-later
++ */
++
++/* The iOS backend of GDK has the settings of the phone */
++
++#include "config.h"
++
++#include "adw-settings-impl-private.h"
++
++#include <gtk/gtk.h>
++
++struct _AdwSettingsImplIOS
++{
++  AdwSettingsImpl parent_instance;
++
++  gboolean color_scheme;
++  gboolean high_contrast;
++};
++
++G_DEFINE_FINAL_TYPE (AdwSettingsImplIOS, adw_settings_impl_ios, ADW_TYPE_SETTINGS_IMPL)
++
++/* Not from GtkSettings: AdwStyleManager writes the color scheme there */
++static int
++get_setting (GdkDisplay *display,
++             const char *name,
++             GType       type,
++             int         fallback)
++{
++  GValue value = G_VALUE_INIT;
++  int result = fallback;
++
++  g_value_init (&value, type);
++  if (gdk_display_get_setting (display, name, &value))
++    result = g_value_get_enum (&value);
++  g_value_unset (&value);
++
++  return result;
++}
++
++static void
++update (AdwSettingsImplIOS *self,
++        const char         *name,
++        GdkDisplay         *display)
++{
++  if (self->color_scheme && g_str_equal (name, "gtk-interface-color-scheme")) {
++    int scheme = get_setting (display, name, GTK_TYPE_INTERFACE_COLOR_SCHEME,
++                              GTK_INTERFACE_COLOR_SCHEME_DEFAULT);
++
++    adw_settings_impl_set_color_scheme (ADW_SETTINGS_IMPL (self),
++                                        scheme == GTK_INTERFACE_COLOR_SCHEME_DARK ?
++                                          ADW_SYSTEM_COLOR_SCHEME_PREFER_DARK :
++                                          ADW_SYSTEM_COLOR_SCHEME_DEFAULT);
++  } else if (self->high_contrast && g_str_equal (name, "gtk-interface-contrast")) {
++    int contrast = get_setting (display, name, GTK_TYPE_INTERFACE_CONTRAST,
++                                GTK_INTERFACE_CONTRAST_NO_PREFERENCE);
++
++    adw_settings_impl_set_high_contrast (ADW_SETTINGS_IMPL (self),
++                                         contrast == GTK_INTERFACE_CONTRAST_MORE);
++  }
++}
++
++static void
++adw_settings_impl_ios_class_init (AdwSettingsImplIOSClass *klass)
++{
++}
++
++static void
++adw_settings_impl_ios_init (AdwSettingsImplIOS *self)
++{
++}
++
++AdwSettingsImpl *
++adw_settings_impl_ios_new (gboolean enable_color_scheme,
++                           gboolean enable_high_contrast,
++                           gboolean enable_accent_colors,
++                           gboolean enable_document_font_name,
++                           gboolean enable_monospace_font_name)
++{
++  AdwSettingsImplIOS *self = g_object_new (ADW_TYPE_SETTINGS_IMPL_IOS, NULL);
++  GdkDisplay *display = gdk_display_get_default ();
++
++  if (display == NULL)
++    return ADW_SETTINGS_IMPL (self);
++
++  self->color_scheme = enable_color_scheme;
++  self->high_contrast = enable_high_contrast;
++  g_signal_connect_object (display, "setting-changed", G_CALLBACK (update), self, G_CONNECT_SWAPPED);
++  update (self, "gtk-interface-color-scheme", display);
++  update (self, "gtk-interface-contrast", display);
++
++  adw_settings_impl_set_features (ADW_SETTINGS_IMPL (self),
++                                  enable_color_scheme,
++                                  enable_high_contrast,
++                                  FALSE, FALSE, FALSE);
++
++  return ADW_SETTINGS_IMPL (self);
++}

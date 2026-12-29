@@ -1,0 +1,15 @@
+# examples/gtk-demo on an iPhone 16 Pro: the program gets an error when the
+# person refuses the microphone. The app must be freshly installed.
+app org.libreios.gtkdemo
+state-file Library/Application Support/data/share/state.ini
+launch
+expect state.window = shown
+wait 1
+touch Menu
+wait 1
+touch Record
+expect state.page = record
+touch Start recording
+answer Don’t Allow
+expect state.recording = refused
+touch This app may not use the microphone. You can allow it in Settings.

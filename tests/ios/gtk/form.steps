@@ -1,0 +1,40 @@
+# examples/gtk-demo on an iPhone 16 Pro: a field at the bottom of a page stays
+# in view when the keyboard comes
+app org.libreios.gtkdemo
+state-file Library/Application Support/data/share/state.ini
+launch
+expect state.window = shown
+touch Menu
+wait 1
+screenshot form-menu
+touch Form
+expect state.page = form
+wait 1
+screenshot form
+tap 200 690
+expect keyboard.shown = 1
+wait 2
+screenshot form-keyboard
+expect state.focus-top > 0
+expect state.window-height < 500
+expect state.focus-bottom < 477
+keys hi
+expect state.text = hi
+# the same for the line of the cursor in a tall text view
+launch
+expect state.window = shown
+touch Menu
+wait 1
+touch Form
+expect state.page = form
+wait 1
+flick 200 700 200 200
+wait 2
+tap 200 700
+expect keyboard.shown = 1
+# while the cursor blinks, the title bar must not
+still 100 70 200 40 10
+screenshot form-notes
+expect state.focus-top > 0
+expect state.window-height < 500
+expect state.focus-bottom < 477

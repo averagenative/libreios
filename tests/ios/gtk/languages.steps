@@ -1,0 +1,18 @@
+# examples/gtk-demo on an iPhone 16 Pro: the texts of the program and of GTK in
+# the language of the phone
+app org.libreios.gtkdemo
+state-file Library/Application Support/data/share/state.ini
+launch de
+expect state.window = shown
+expect state.click-label = Drück mich
+expect state.gtk-text = _Abbrechen
+wait 2
+screenshot german
+end
+launch zh-Hans
+expect state.window = shown
+expect state.gtk-text = 取消(_C)
+end
+launch fr
+expect state.window = shown
+expect state.click-label = Click me

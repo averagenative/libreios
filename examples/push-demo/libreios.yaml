@@ -1,0 +1,10 @@
+# Shows the messages that a server sends. Needs a provisioning profile with push.
+app:
+  name: Push demo
+  id: org.libreios.pushdemo
+  version: 0.1.0
+  push: development
+kind: gtk
+build:
+  system: meson
+  target: push-demo

@@ -8,7 +8,8 @@ wait 1
 touch Menu
 wait 1
 touch Record
+expect state.page = record
+touch Start recording
 answer Don’t Allow
 expect state.recording = refused
-touch Click me
-expect state.clicks = 1
+touch This app may not use the microphone. You can allow it in Settings.

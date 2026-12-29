@@ -7,9 +7,9 @@ expect state.window = shown
 wait 3
 # no question at the start
 screenshot start
-tap 378 85
+touch Menu
 wait 1
-tap 353 397
+touch Notify
 expect state.notification = sent
 answer Allow
 wait 1
@@ -18,9 +18,9 @@ answer NotificationShortLookView
 expect state.touched = default
 wait 2
 # again: held, it shows its buttons
-tap 378 85
+touch Menu
 wait 1
-tap 353 397
+touch Notify
 wait 1
 # as a touch of iOS: in the app's name, XCTest would put the banner away
 app com.apple.springboard

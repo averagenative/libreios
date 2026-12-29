@@ -1,0 +1,10 @@
+# tests/ios/gtk/test-app: a file dialog in a folder that the program may not
+# read, like that of a file from iCloud Drive: GTK shows no message about it
+app org.libreios.gtktest
+state-file Library/Application Support/data/share/windows.ini
+env TEST=closed
+launch
+expect state.windows = 1
+wait 3
+expect state.windows = 1
+screenshot dialog

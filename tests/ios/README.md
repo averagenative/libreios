@@ -17,8 +17,8 @@ is not 0 when a step fails or a file did not run, and the output names the step:
 
     FAIL state.steps:6: expect state.touches = 2: failed - it is "1", not = "2"
 
-Pictures, trees and the log go to `build/ios-tests/out`, with a picture
-and the state file of a failure. Set `UI_BUILD` for another folder. One `run` at a time for
+Pictures, trees and the log go to `build/ios-tests/out`, with a picture,
+the state file and the accessibility tree of a failure. Set `UI_BUILD` for another folder. One `run` at a time for
 each folder and simulator.
 
 ## Steps
@@ -90,17 +90,20 @@ on an 11 inch iPad with iPadOS 18. Run them before `gtk/pointer.steps`: after a 
 keeps its keyboard small until the next `run`. Install the demo anew for them, as
 iPadOS brings back the windows of the last time.
 
-`gtk/ends.steps`, `gtk/purposes.steps` and `gtk/long-menu.steps` need
-`gtk/test-app`.
+`gtk/ends.steps`, `gtk/purposes.steps`, `gtk/long-menu.steps`,
+`gtk/closed-folder.steps`, `gtk/group.steps` and `gtk/fonts.steps` need `gtk/test-app`.
 
 `gtk/push UDID` sends messages to `examples/push-demo`, in front and after its
 end. A message with only `content-available` needs a phone: the simulator of iOS
 18 wakes any app for it, but without the message.
 
-## A Japanese keyboard
+`gtk/record.steps` really records with the microphone of the Mac, so no other
+command runs it.
 
-`gtk/japanese.steps` needs one as the first keyboard. In a simulator that is
-only for tests:
+## A Japanese or Chinese keyboard
+
+`gtk/japanese.steps` needs a Japanese one as the first keyboard. In a simulator
+that is only for tests:
 
 ```sh
 ja='ja_JP-Romaji@sw=QWERTY-Japanese;hw=Automatic' en='en_US@sw=QWERTY;hw=Automatic'
@@ -110,6 +113,7 @@ xcrun simctl spawn <udid> defaults write com.apple.keyboard.preferences Keyboard
 xcrun simctl shutdown <udid> && xcrun simctl boot <udid>
 ```
 
+`gtk/chinese.steps` needs `zh_Hans-Pinyin@sw=Pinyin-Simplified;hw=Automatic` there.
 The other tests need `$en` in both places, and a restart.
 
 ## Limits
@@ -118,6 +122,8 @@ The other tests need `$en` in both places, and a restart.
   accessibility tree has only the window. The fingers start or end near its
   corners, so close the keyboard first, or one lands on a key. No other touches
   with two fingers.
+- The first `key` after a touch into a field comes without its modifiers, in
+  Apple's own fields too: send `key left` before a shortcut.
 - A system gesture or a call that cancels a touch cannot be made.
 - `run` turns off "hide the keyboard when a hardware keyboard is connected" in
   the simulator, and puts it and dark mode back at the end.

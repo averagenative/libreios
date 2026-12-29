@@ -125,6 +125,9 @@ have the iPhone's fonts, emoji and every script, with nothing to ship. If a
 patch would be large, the fallback is fontconfig with bundled fonts, as in
 gtk!10910; the specs hold in both cases except that apps get bigger.
 
+CoreText it is. `tests/ios/gtk/fonts.steps` draws Latin, Arabic, Chinese and an
+emoji into a PNG, with no character missing.
+
 ### 7. Cairo first, then Vulkan through MoltenVK
 
 GTK draws with Cairo in the first phases. Then its Vulkan renderer runs on
@@ -245,8 +248,9 @@ before its last line):
 
 `examples/gtk-demo` starts there and shows its window.
 
-Not tested: 10 minutes of idling, the app switcher, and background and
-scrolling on the phone.
+On an iPhone 12 Pro Max `basic` ran to its end, and `screens` had no gap over 40
+ms. GTK demo, idle for 10 minutes in the simulator while the Mac was busy, took
+0.06 s of a core, and went on after another app had been in front.
 
 ## Results: Vulkan
 
@@ -367,6 +371,12 @@ All in the simulator; the phone is still to do.
 - All languages would be 25 MB, so the project file lists the ones to pack; four
   are 1.1 MB.
 
+## Results: composed text
+
+`japanese.steps` (Romaji) and `chinese.steps` (Pinyin) type, choose a candidate
+and get the right text in the simulator. On a busy Mac the first keys after a
+start of the simulator were lost once. Dictation needs a phone.
+
 ## Results: the menu of a text
 
 - GTK's own bubble is replaced by the menu of iOS (`UIEditMenuInteraction`), with
@@ -383,7 +393,10 @@ All in the simulator; the phone is still to do.
 
 - `GtkIOSMediaFile` plays with `AVPlayer`. Tested in the simulator: playing,
   stopping, the slider, the end, repeating, a film that was filmed upright, and a
-  file that is no film. Sound is still to be heard on the phone.
+  file that is no film. On the 12 it has sound, music of another app pauses while
+  it plays, and goes on after it.
+- The speaker mutes and unmutes, as in the players of iOS; GTK has a slider there.
+  The buttons of the phone set the volume.
 - Each picture is copied once into a texture, at most 1920 pixels wide or high.
 - A stopped player ends a seek only when its video output is asked for a picture.
 - Resources and streams are copied into a temporary file; iOS plays only files
@@ -395,6 +408,13 @@ All in the simulator; the phone is still to do.
   GTK 4.24 asks for 0.18: three calls had to change.
 - `tests/ios/gtk/names.steps` finds and presses a button, a menu and its entry by
   name. Not yet heard with VoiceOver itself.
+- GTK tells of a new name only for a widget that can have one. A label in a button
+  cannot, and a tooltip is not told of, so a button kept its first name, as "Play"
+  after it became "Stop". Both are told of on iOS now.
+- A widget that changes its role, as a check button that joins a group, gets a new
+  element, and GTK did not tell its parent. AccessKit ends the program over an
+  element without a parent. `tests/ios/gtk/group.steps` did that every time; now
+  the parent is told.
 - The view with the keyboard is tied to the element of the text widget, so iOS
   sees which field is typed into. Its positions are those of AccessKit.
 - The hint of an entry names it, and is no longer a part of its text.
@@ -407,6 +427,8 @@ All in the simulator; the phone is still to do.
   changes brought that to 0 of 144 and to the same speed: GTK tells which part of
   a list is seen; rows more than a page away are in a hidden group; and AccessKit
   is built for speed, not for size.
+- With VoiceOver off it costs no time at the start: in the simulator 1.16 s, and
+  1.18 s with `GTK_A11Y=none` (medians of 12 starts each, in turns).
 - Rust is optional. Homebrew's cannot build for iOS, so rustup's comes first.
 
 ## Results: the microphone
@@ -416,8 +438,8 @@ All in the simulator; the phone is still to do.
   the screen, with a complete file.
 - iOS ends an app that asks without a reason. Without `app.microphone` the
   program gets an error instead.
-- `record-refused.steps` checks the refusal. Allowing it is for a phone: the
-  simulator would listen to the Mac.
+- `record-refused.steps` checks the refusal. Allowing it is for a phone: a
+  simulator listens to the Mac. On the 12 it asked, recorded and played.
 
 ## Results: drag and drop
 
@@ -480,9 +502,10 @@ All in the simulator; the phone is still to do.
   them from iOS and finds the library in the program by its two functions.
 - The simulator gives a token, and `simctl push` sends a message: it arrives in
   front, and a touched one starts the ended app and arrives there.
-- Not tried: a message through Apple to a phone, and one with only
-  `content-available`. The simulator wakes a plain UIKit app for that too, but
-  without the message. Both need an App ID with push and a key of Apple.
+- Through Apple to an iPhone 12 Pro Max, with `examples/push-demo/send`: a
+  message arrives in front, one with only `content-available` as well, and a
+  touched one starts the ended app and arrives there. The simulator does not
+  hand over those with only `content-available`.
 - An app without `app.push` loses the right to push even if its profile has it;
   one with `app.push` is not signed when the profile lacks it.
 
@@ -505,8 +528,14 @@ in its `subprojects/`, and `build.options` turns off their tests and manuals.
 
 What LibreiOS lacked:
 
+- Behind the dialog of iOS, GTK has one of its own that nobody sees. It tried to
+  read the folder of a file from iCloud Drive, which iOS refuses, and showed that
+  as an error. A chooser that is not seen says nothing now.
 - `wordexp()`, which iOS refuses: `shell/c/compat/wordexp.h` has it, for every
   program.
+- The setting `org.gnome.desktop.privacy`. Without it Text Editor forgets its
+  recent files each time it saves. It is packed now, and only it: libadwaita
+  would take the others for the look of the phone.
 - Libraries that register types before `main()` ran before GLib had started.
   GLib is linked first now.
 - The program is found where Meson built it, and not only in the top folder.
@@ -535,8 +564,8 @@ its own storage.
 
 The tests are written for iOS 18.3 on an iPhone 16 Pro. Of the 21 for a phone:
 
-- iOS 26.5, iPhone 17 Pro: 20 pass, some only when repeated on a Mac with less
-  to do. `files.steps` saves and opens; choosing a folder is not confirmed.
+- iOS 26.5, iPhone 17 Pro: all pass, some only when repeated on a Mac with less
+  to do.
   Dark mode did not arrive in two new simulators, not in the Settings app
   either, until they were restarted.
 - iOS 16.4, iPhone 14 Pro: 13 pass. In `keys`, `names` and `video` the

@@ -5,21 +5,21 @@ state-file Library/Application Support/data/share/state.ini
 launch
 expect state.window = shown
 # save
-tap 378 85
+touch Menu
 wait 1
-tap 353 252
+touch Save
 # iOS takes its time with the first picker
 wait 8
 see Save
 wait 2
 screenshot save
-tap 370 100
+touch Save
 expect state.saved = yes
 wait 1
 # open it again; the picker stands in the folder of the last time
-tap 378 85
+touch Menu
 wait 1
-tap 353 223
+touch Open
 see Cancel
 wait 4
 from-ios 26 touch Browse
@@ -27,14 +27,14 @@ from-ios 26 wait 3
 tap 71 235
 wait 1
 screenshot open
-tap 368 100
+touch Open
 expect state.files = demo.txt
 expect state.content = written by the demo
 wait 1
 # the folder
-tap 378 85
+touch Menu
 wait 1
-tap 353 310
+touch Folder
 see Open
 # iOS 26 starts with the recent ones, which are no folders
 from-ios 26 wait 1

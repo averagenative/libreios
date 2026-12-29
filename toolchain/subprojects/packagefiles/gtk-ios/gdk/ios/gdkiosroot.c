@@ -27,6 +27,7 @@
 #include "gdkiosdisplay-private.h"
 #include "gdkiosdnd-private.h"
 #include "gdkiosroot-private.h"
+#include "gdkiostextinput-private.h"
 #include "gdkiosview-private.h"
 
 /* GTK draws into one view for each window of iOS. The view fills the window
@@ -473,6 +474,7 @@ _gdk_ios_root_set_edge_colors (GdkSurface *surface,
 {
   GdkIOSRoot *root = find_root (surface);
   UIViewController *controller = root.view.window.rootViewController;
+  UIUserInterfaceStyle style;
   guint luminance = 299 * ((top >> 16) & 255) + 587 * ((top >> 8) & 255) + 114 * (top & 255);
 
   if (controller == nil || (top == root.topColor && bottom == root.bottomColor))
@@ -482,8 +484,12 @@ _gdk_ios_root_set_edge_colors (GdkSurface *surface,
   root.bottomColor = bottom;
   root.topStrip.backgroundColor = color_from_argb (top);
   controller.view.backgroundColor = color_from_argb (bottom);
-  controller.overrideUserInterfaceStyle =
-      luminance < 128000 ? UIUserInterfaceStyleDark : UIUserInterfaceStyleLight;
+  style = luminance < 128000 ? UIUserInterfaceStyleDark : UIUserInterfaceStyleLight;
+  if (controller.overrideUserInterfaceStyle != style)
+    {
+      controller.overrideUserInterfaceStyle = style;
+      _gdk_ios_text_input_restyle ();
+    }
 }
 
 gpointer

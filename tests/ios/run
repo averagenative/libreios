@@ -131,11 +131,12 @@ xcodebuild test-without-building -xctestrun "$tests" -destination "platform=iOS 
 touch "$out/results"
 cat "$out/results"
 # no test at all, or a runner that crashed, is a failure too
-# Xcode repeats a test after a crash of the runner: count each file once
+# the same file twice, or repeated by Xcode after a crash, is one test
+wanted=$(for file in "$@"; do basename "$file"; done | sort -u | wc -l | tr -d ' ')
 passed=$(sed -n 's/^ok  *\([^ ]*\).*/\1/p' "$out/results" | sort -u | wc -l | tr -d ' ')
-if [ "$status" -ne 0 ] || grep -q '^FAIL' "$out/results" || [ "$passed" -ne $# ]; then
-	[ "$passed" -eq $# ] || grep -q '^FAIL' "$out/results" || tail -n 30 "$out/log"
-	echo "FAILED: $passed of $# passed; pictures and the log are in $out" >&2
+if [ "$status" -ne 0 ] || grep -q '^FAIL' "$out/results" || [ "$passed" -ne "$wanted" ]; then
+	[ "$passed" -eq "$wanted" ] || grep -q '^FAIL' "$out/results" || tail -n 30 "$out/log"
+	echo "FAILED: $passed of $wanted passed; pictures and the log are in $out" >&2
 	exit 1
 fi
 echo "passed: $passed; pictures and the log are in $out"

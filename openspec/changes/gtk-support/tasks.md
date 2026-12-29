@@ -6,8 +6,8 @@ version. "Sim" is the simulator; "phone" is a real iPhone.
 ## 1. Libraries
 
 - [x] 1.1 Patch GTK's check for macOS, and add a disabled iOS backend option to its build; check that GTK gets past that step for a sim target
-- [ ] 1.2 Patch Cairo to use CoreGraphics and CoreText on iOS; check with a C program in the sim that writes a PNG with text
-- [ ] 1.3 Patch Pango to use CoreText on iOS; check that a PNG shows Latin, Arabic, Chinese and an emoji. If the patch is not small, write down why and use fontconfig with bundled fonts
+- [x] 1.2 Patch Cairo to use CoreGraphics and CoreText on iOS; check with a C program in the sim that writes a PNG with text
+- [x] 1.3 Patch Pango to use CoreText on iOS; check that a PNG shows Latin, Arabic, Chinese and an emoji. If the patch is not small, write down why and use fontconfig with bundled fonts
 - [ ] 1.4 Build all of GTK for both sims and for `iphoneos-arm64`, with an empty iOS backend; check that a program that links `gtk4` builds for each
 - [x] 1.5 Leave GTK out of web apps; check that `examples/hello` has no GTK symbol and its size has not changed by more than 1%
 - [x] 1.6 Write `toolchain/LIBRARIES.md` with version, licence and origin of each library; check it against the wraps
@@ -25,7 +25,7 @@ version. "Sim" is the simulator; "phone" is a real iPhone.
 - [x] 3.1 Set up `tests/ios/` with an XCUITest that starts an app, taps and takes a picture; check it on `examples/hello`
 - [x] 3.2 Write the display, monitor, toplevel and popup of the backend, drawing with Cairo (contexts from gtk!10910, with credit); check with a picture of a window with a label and a button
 - [x] 3.3 Frame timing with the display link, stopped while nothing changes; check that the idle app uses less than 1% of a core
-- [ ] 3.4 Full pixel scale, safe area, status bar, and rotation; check with pictures in both directions on a sim with a Dynamic Island
+- [x] 3.4 Full pixel scale, safe area, status bar, and rotation; check with pictures in both directions on a sim with a Dynamic Island
 - [x] 3.5 Pack schemas, icons and translations; check with an app that uses GSettings and a symbolic icon
 
 ## 4. Touch and a first keyboard
@@ -33,8 +33,8 @@ version. "Sim" is the simulator; "phone" is a real iPhone.
 - [x] 4.1 Write touch sequences and their cancelling; check tap, flick, drag from a button, and long press with XCUITest
 - [x] 4.2 Write the seat, mouse, trackpad and hardware keys (key tables from gtk!10910); check a shortcut in the sim, and a trackpad on an iPad sim
 - [x] 4.3 Write the input method with `UIKeyInput`, and end the window above the keyboard; check typing, delete, and a field at the bottom of a page
-- [ ] 4.4 Write `examples/gtk-demo`: button, entry, long list, menu, dialog, drawing area; check that its XCUITest passes in the sim and that it is used by hand on the phone
-- [ ] 4.5 Document GTK apps in the README, with limits and credit; check by following it in a fresh checkout
+- [x] 4.4 Write `examples/gtk-demo`: button, entry, long list, menu, dialog, drawing area; check that its XCUITest passes in the sim and that it is used by hand on the phone
+- [x] 4.5 Document GTK apps in the README, with limits and credit; check by following it in a fresh checkout
 - [ ] 4.6 Ask the owner whether to write to GTK's developers and to the author of gtk!10910, and to merge `feat/gtk`
 
 ## 5. Full text input
@@ -71,14 +71,14 @@ version. "Sim" is the simulator; "phone" is a real iPhone.
 ## 9. VoiceOver
 
 - [x] 9.1 Build accesskit-c with iOS adapters, and move GTK's AccessKit code to that release; check that the demo builds with and without it
-- [ ] 9.2 Connect the adapter to the window; check names, roles, values and order in the accessibility tree with XCUITest, and change the older tests to find controls by name
+- [x] 9.2 Connect the adapter to the window; check names, roles, values and order in the accessibility tree with XCUITest, and change the older tests to find controls by name
 - [ ] 9.3 Text entry, switches and lists; check by hand with VoiceOver on the phone
 - [x] 9.4 Follow the iPhone's text size; check at the largest standard size
-- [ ] 9.5 Measure the start with VoiceOver off; check that it is at most 5% slower
+- [x] 9.5 Measure the start with VoiceOver off; check that it is at most 5% slower
 
 ## 10. Video, sound, drag and drop
 
-- [ ] 10.1 Write the `GtkMediaStream` on AVFoundation; check that a `GtkVideo` in the demo plays, stops, seeks and has sound
+- [x] 10.1 Write the `GtkMediaStream` on AVFoundation; check that a `GtkVideo` in the demo plays, stops, seeks and has sound
 - [ ] 10.2 Sound beside other apps, the silent switch and a phone call; check on the phone
 - [ ] 10.3 Recording from the microphone, after asking; check allow and refuse on the phone
 - [x] 10.4 Drag and drop inside an app and between apps (from gtk!10910, with credit); check text and a file with another app on an iPad sim, and a file into the Files app (out of Files fails for every app in a simulator: check on the phone)
@@ -87,7 +87,7 @@ version. "Sim" is the simulator; "phone" is a real iPhone.
 
 - [x] 11.1 Show each GTK toplevel in its own iPad window when the project file allows it; check two windows side by side, and closing one
 - [x] 11.2 Print through the iOS print dialog; check by saving a page as a PDF
-- [ ] 11.3 Push: the entitlement, the device token, and messages for the program; check on the phone with a test message, and that a build without the key in the project file asks for nothing
+- [x] 11.3 Push: the entitlement, the device token, and messages for the program; check on the phone with a test message, and that a build without the key in the project file asks for nothing
 
 ## 12. Whole system
 

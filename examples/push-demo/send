@@ -1,0 +1,29 @@
+#!/bin/sh
+# send - sends a message through Apple to an app with a development profile
+# usage: send KEY.p8 KEY-ID TEAM-ID APP-ID TOKEN TITLE [silent]
+# The app prints its token when PUSH_DEMO_PRINT_TOKEN is set. "silent" sends
+# only content-available. The answer is 200 when Apple took the message.
+set -eu
+[ $# -ge 6 ] || { sed -n 's/^# usage: /usage: /p' "$0" >&2; exit 2; }
+key=$1 key_id=$2 team=$3 app=$4 token=$5 title=$6 kind=${7:-alert}
+base64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
+# openssl gives the signature as two DER numbers, a web token wants 32 bytes each
+raw_signature() {
+	openssl asn1parse -inform DER | sed -n 's/.*INTEGER *://p' | while read -r number; do
+		printf '%64s' "$number" | tr ' ' 0
+	done | xxd -r -p
+}
+head=$(printf '{"alg":"ES256","kid":"%s"}' "$key_id" | base64url)
+body=$(printf '{"iss":"%s","iat":%s}' "$team" "$(date +%s)" | base64url)
+signature=$(printf '%s.%s' "$head" "$body" | openssl dgst -sha256 -sign "$key" | raw_signature | base64url)
+if [ "$kind" = silent ]; then
+	type=background priority=5
+	message=$(printf '{"aps":{"content-available":1},"room":"%s"}' "$title")
+else
+	type=alert priority=10
+	message=$(printf '{"aps":{"alert":{"title":"%s","body":"From a server"},"sound":"default"},"room":"%s"}' "$title" "$title")
+fi
+# the headers through a pipe: arguments can be read by every program
+printf 'authorization: bearer %s.%s.%s\n' "$head" "$body" "$signature" |
+	curl -sS --http2 -H @- -H "apns-topic: $app" -H "apns-push-type: $type" -H "apns-priority: $priority" \
+		-d "$message" -w '%{http_code}\n' "https://api.sandbox.push.apple.com/3/device/$token"

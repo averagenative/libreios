@@ -74,6 +74,7 @@ void _gdk_ios_text_input_changed (gpointer                data);
 /* accept what is being composed */
 void _gdk_ios_text_input_finish  (gpointer                data);
 gboolean _gdk_ios_text_input_is_active (void);
+void     _gdk_ios_text_input_restyle (void);
 /* the data of the last start(), NULL after stop() */
 gpointer _gdk_ios_text_input_get_client (void);
 /* the AccessKit adapter of SURFACE, and where the widget is; returns the view */

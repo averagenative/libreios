@@ -1,0 +1,25 @@
+# examples/gtk-demo on an iPhone 16 Pro: records and plays the recording. The
+# app must be freshly installed. This really records with the microphone of the
+# Mac, so no other command runs it; uninstall the app to delete the recording.
+app org.libreios.gtkdemo
+state-file Library/Application Support/data/share/state.ini
+launch
+expect state.window = shown
+wait 1
+touch Menu
+wait 1
+touch Record
+expect state.page = record
+touch Start recording
+answer Allow
+expect state.recording = runs
+# the page says so, and counts
+touch ● Recording 0:02
+screenshot runs
+touch Stop
+expect state.recording = stopped
+touch Record again
+expect state.recording = runs
+touch Stop
+expect state.recording = stopped
+screenshot stopped

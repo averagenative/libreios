@@ -45,7 +45,7 @@ ui-test: build/libreios
 # asks for only once, and no iPad
 GTK_APPS = examples/gtk-demo examples/adw-demo tests/ios/gtk/test-app
 GTK_STEPS = text copy form files keys video menu names demo life photos settings links clipboard \
-	languages drag print adwaita ends purposes long-menu
+	languages drag print adwaita ends purposes long-menu closed-folder group fonts
 GTK_IPAD_STEPS = windows windows-close pointer
 
 ui-test-gtk: build/libreios

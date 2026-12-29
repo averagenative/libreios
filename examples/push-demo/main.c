@@ -57,6 +57,9 @@ on_token(
 		/* a program sends it to its server here */
 		gtk_label_set_text(GTK_LABEL(label), "This phone has a token.");
 		note("token", "yes");
+		/* only when asked for, to try it with the script "send" */
+		if (g_getenv("PUSH_DEMO_PRINT_TOKEN") != NULL)
+			g_print("token %s\n", token);
 	} else {
 		gtk_label_set_text(GTK_LABEL(label), error->message);
 		note("token", g_error_matches(error, G_IO_ERROR, G_IO_ERROR_PERMISSION_DENIED) ? "refused" : error->message);

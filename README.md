@@ -109,7 +109,8 @@ web:
   `<libreios-record.h>`, and say what for in `app.microphone`, one sentence.
 - To get messages of a server, link `libreios-push` (pkg-config), see
   `<libreios-push.h>`, and set `app.push` to `development` or `production`. The
-  App ID and the provisioning profile need push as well. `examples/push-demo`.
+  App ID and the provisioning profile need push as well. `examples/push-demo` has
+  a script, `send`, that sends one through Apple.
 - Before a program uses Face ID, say what for in `app.face_id`, one sentence.
 - iOS stops an app in the background, and its program with it.
 
@@ -136,7 +137,7 @@ build/libreios run examples/gtk-demo
 What works, tested in the simulator:
 
 - taps, drags and flicks; menus and dialogs
-- the on-screen keyboard, with autocorrect, and Japanese typing
+- the on-screen keyboard, with autocorrect, and Japanese and Chinese typing
 - the field with the cursor stays above the keyboard
 - `GtkFileDialog` with the file picker of iOS, for opening, saving and folders;
   a dialog with a filter for images only shows the photos, with no question for
@@ -167,18 +168,16 @@ What works, tested in the simulator:
 On an iPhone 12 Pro Max and a 16 Pro Max, the demo's taps, typing, scrolling and
 dialog work too, and its long list scrolls at a steady 60 frames a second. On the
 12, so do copy and paste of text, the pickers for files, folders and photos,
-links and notifications.
+links, notifications, and messages of a server.
 
 What does not, or is not tested yet:
 
 - copying pictures and files on a real iPhone, and windows on a real iPad
-- Chinese typing, dictation
+- dictation
 - the pickers with iCloud Drive
-- push messages on a phone; in the simulator they work
 - VoiceOver by ear: the names, kinds, places and texts of the controls reach iOS,
   but nobody has listened to it yet
-- recording sound (refusing it is tested), and video beside the sound of another
-  app, on a phone
+- video and recording during a phone call, and with the silent switch
 
 VoiceOver needs AccessKit, which is written in Rust: install rustup and the target
 that `toolchain/build.sh` names, before the first build. Without it, GTK apps work

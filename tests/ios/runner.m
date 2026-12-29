@@ -82,8 +82,27 @@ pause_for(NSTimeInterval seconds)
 		[self screenshot:@"failed"];
 		[NSFileManager.defaultManager copyItemAtPath:[self.container stringByAppendingPathComponent:self.stateFile]
 			toPath:[self output:@"failed-state"] error:NULL];
+		/* what VoiceOver finds; the app may have ended */
+		if (self.app.state == XCUIApplicationStateRunningForeground)
+			[self.app.debugDescription writeToFile:[self output:@"failed-tree"] atomically:YES
+				encoding:NSUTF8StringEncoding error:NULL];
 	}
 	[super recordIssue:issue];
+}
+
+/* Waits until ELEMENT stays in its place */
+- (void)settle:(XCUIElement *)element
+{
+	CGRect before = CGRectNull;
+
+	for (int i = 0; i < 20 && element.exists; i++) {
+		CGRect now = element.frame;
+
+		if (CGRectEqualToRect(before, now))
+			return;
+		before = now;
+		pause_for(0.1);
+	}
 }
 
 /* The pixels of a part of the screen, as 32 bits each */
@@ -493,7 +512,10 @@ compare(
 			[[XCUIApplication alloc] initWithBundleIdentifier:@"com.apple.springboard"];
 		XCUIElement *element = [owner descendantsMatchingType:XCUIElementTypeAny][rest].firstMatch;
 
-		XCTAssert([element waitForExistenceWithTimeout:kPatience], @"it is not in the accessibility tree");
+		XCTAssert([element waitForExistenceWithTimeout:2 * kPatience], @"it is not in the accessibility tree");
+		/* a banner of iOS still slides in: touch it where it stops */
+		if ([verb isEqualToString:@"answer"])
+			[self settle:element];
 		/* not [element tap], which refuses an element that iOS says is covered */
 		[[element coordinateWithNormalizedOffset:CGVectorMake(0.5, 0.5)] tap];
 	} else if ([verb isEqualToString:@"menu"]) {

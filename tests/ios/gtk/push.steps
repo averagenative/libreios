@@ -11,7 +11,6 @@ expect state.touched = no
 wait 6
 # the message starts the program that has ended
 end
-wait 4
 app com.apple.springboard
 answer NotificationShortLookView
 app org.libreios.pushdemo

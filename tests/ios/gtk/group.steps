@@ -1,0 +1,16 @@
+# tests/ios/gtk/test-app: two check buttons become a group while VoiceOver has
+# them. GTK gives them new elements then, which it must tell of.
+app org.libreios.gtktest
+state-file Library/Application Support/data/share/state.ini
+env TEST=group
+launch
+expect state.window = shown
+wait 1
+touch One
+wait 1
+touch Group
+wait 1
+touch Two
+touch One
+wait 1
+see Group

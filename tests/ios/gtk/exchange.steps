@@ -6,12 +6,12 @@ state-file Library/Application Support/data/share/state.ini
 launch
 expect state.window = shown
 wait 3
-tap 378 85
+touch Menu
 wait 1
-tap 353 368
+touch Clipboard
 expect state.page = clipboard
 wait 1
-tap 200 171
+touch Copy files
 expect state.clipboard = Copy files
 wait 1
 end
@@ -36,12 +36,12 @@ expect state.window = shown
 # iOS would ask by now if the program had read the clipboard
 wait 4
 screenshot start
-tap 378 85
+touch Menu
 wait 1
-tap 353 368
+touch Clipboard
 expect state.page = clipboard
 wait 1
-tap 200 263
+touch Paste files
 wait 2
 screenshot ask
 answer Don’t Allow Paste
@@ -51,12 +51,12 @@ end
 launch
 expect state.window = shown
 wait 3
-tap 378 85
+touch Menu
 wait 1
-tap 353 368
+touch Clipboard
 expect state.page = clipboard
 wait 1
-tap 200 263
+touch Paste files
 answer Allow Paste
 expect state.files = one.txt
 expect state.content = one.txt

@@ -4,9 +4,9 @@ app org.libreios.gtkdemo
 state-file Library/Application Support/data/share/state.ini
 launch
 expect state.window = shown
-tap 372 84
+touch Menu
 wait 1
-tap 353 455
+touch Video
 expect state.media-prepared = yes
 expect state.media-length > 5900
 expect state.media-playing = no
@@ -24,6 +24,11 @@ wait 0.5
 tap 260 822
 expect state.media-ms > 4000
 expect state.media-playing = no
+# the speaker mutes, and at the second touch no more
+touch Mute
+expect state.media-muted = yes
+touch Unmute
+expect state.media-muted = no
 wait 1
 screenshot moved
 tap 201 460
@@ -36,9 +41,9 @@ expect state.media-ms < 3000
 end
 launch
 expect state.window = shown
-tap 372 84
+touch Menu
 wait 1
-tap 353 484
+touch Broken film
 expect state.media-error != none
 expect state.media-playing = no
 screenshot broken

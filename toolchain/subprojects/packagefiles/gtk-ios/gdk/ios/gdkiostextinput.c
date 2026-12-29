@@ -1029,6 +1029,14 @@ _gdk_ios_text_input_start (const GdkIOSTextTraits *traits,
     }
 }
 
+/* A keyboard that is shown stays light or dark by itself */
+void
+_gdk_ios_text_input_restyle (void)
+{
+  if (_gdk_ios_text_input_is_active ())
+    [text_input reloadInputViews];
+}
+
 /* When the focus goes from one text widget to the next, the next one starts
  * before the main loop is idle, and the keyboard stays. */
 static gboolean

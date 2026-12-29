@@ -73,6 +73,10 @@ if meson.is_cross_build()
     libraries: ['-framework', 'AVFAudio', '-framework', 'UIKit', '-framework', 'Foundation'],
   )
 
+  # what GNOME programs expect of a desktop
+  install_data('schemas/org.gnome.desktop.privacy.gschema.xml',
+    install_dir: get_option('datadir') / 'glib-2.0' / 'schemas')
+
   push = static_library('libreios-push', '../shell/c/libreios-push.m',
     objc_args: '-fobjc-arc', dependencies: dependency('gio-2.0'), install: true)
   install_headers('../shell/c/libreios-push.h', subdir: 'libreios')

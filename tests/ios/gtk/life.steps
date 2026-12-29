@@ -12,11 +12,12 @@ expect state.clicks = 1
 rotate portrait
 expect window.width = 402
 screenshot portrait
-tap 200 167
+# its name tells the clicks
+touch Clicked 1
 expect state.clicks = 2
 background
 expect state.suspended = yes
 return
 expect state.suspended = no
-tap 200 167
+touch Clicked 2
 expect state.clicks = 3

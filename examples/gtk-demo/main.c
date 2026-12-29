@@ -726,6 +726,7 @@ on_media(
 	(void)user_data;
 	note("media-prepared", gtk_media_stream_is_prepared(media) ? "yes" : "no");
 	note("media-playing", gtk_media_stream_get_playing(media) ? "yes" : "no");
+	note("media-muted", gtk_media_stream_get_muted(media) ? "yes" : "no");
 	note("media-ended", gtk_media_stream_get_ended(media) ? "yes" : "no");
 	note("media-error", gtk_media_stream_get_error(media) != NULL ?
 		gtk_media_stream_get_error(media)->message : "none");
@@ -771,6 +772,50 @@ on_video(
 }
 
 #ifdef HAVE_RECORD
+/* The page of "Record" */
+static struct {
+	GtkWidget	*box, *status, *button, *video;
+	guint		 timer;
+} recorder;
+
+static void
+stop_recording(void)
+{
+	gchar *path = g_build_filename(g_get_user_data_dir(), "recording.m4a", NULL);
+
+	g_clear_handle_id(&recorder.timer, g_source_remove);
+	libreios_record_stop();
+	note("recording", "stopped");
+	if (recorder.box != NULL) {
+		gtk_widget_remove_css_class(recorder.status, "error");
+		gtk_label_set_text(GTK_LABEL(recorder.status), "This is your recording:");
+		gtk_button_set_label(GTK_BUTTON(recorder.button), "Record again");
+		gtk_video_set_filename(GTK_VIDEO(recorder.video), path);
+		gtk_widget_set_visible(recorder.video, TRUE);
+	}
+	g_free(path);
+}
+
+static gboolean
+on_recorder_tick(gpointer data)
+{
+	gint seconds;
+	gchar *text;
+
+	(void)data;
+	/* also ends by a phone call, or when the app leaves the screen */
+	if (!libreios_record_get_active()) {
+		recorder.timer = 0;
+		stop_recording();
+		return G_SOURCE_REMOVE;
+	}
+	seconds = (gint)libreios_record_get_time();
+	text = g_strdup_printf("\342\227\217 Recording %d:%02d", seconds / 60, seconds % 60);
+	gtk_label_set_text(GTK_LABEL(recorder.status), text);
+	g_free(text);
+	return G_SOURCE_CONTINUE;
+}
+
 static void
 on_recording(
 	GObject		*source,
@@ -779,18 +824,69 @@ on_recording(
 )
 {
 	GError *error = NULL;
+	gboolean refused;
 
 	(void)source;
 	(void)data;
-	if (libreios_record_finish(result, &error))
+	if (libreios_record_finish(result, &error)) {
+		if (recorder.box == NULL) {
+			/* another page came while iOS asked */
+			libreios_record_stop();
+			return;
+		}
 		note("recording", "runs");
-	else
-		note("recording", g_error_matches(error, G_IO_ERROR, G_IO_ERROR_PERMISSION_DENIED) ?
-			"refused" : error->message);
+		gtk_widget_add_css_class(recorder.status, "error");
+		gtk_button_set_label(GTK_BUTTON(recorder.button), "Stop");
+		recorder.timer = g_timeout_add(200, on_recorder_tick, NULL);
+		on_recorder_tick(NULL);
+	} else {
+		refused = g_error_matches(error, G_IO_ERROR, G_IO_ERROR_PERMISSION_DENIED);
+		note("recording", refused ? "refused" : error->message);
+		if (recorder.box != NULL)
+			gtk_label_set_text(GTK_LABEL(recorder.status), refused ?
+				"This app may not use the microphone. You can allow it in Settings." : error->message);
+	}
+	if (recorder.box != NULL)
+		gtk_widget_set_sensitive(recorder.button, TRUE);
 	g_clear_error(&error);
 }
 
-/* Records, and at the second time plays what it heard */
+static void
+on_recorder_clicked(
+	GtkButton	*button,
+	gpointer	 data
+)
+{
+	gchar *path;
+
+	(void)data;
+	if (libreios_record_get_active()) {
+		stop_recording();
+		return;
+	}
+	path = g_build_filename(g_get_user_data_dir(), "recording.m4a", NULL);
+	/* the player lets go of the old recording */
+	gtk_video_set_file(GTK_VIDEO(recorder.video), NULL);
+	gtk_widget_set_visible(recorder.video, FALSE);
+	gtk_widget_set_sensitive(GTK_WIDGET(button), FALSE);
+	libreios_record_async(path, NULL, on_recording, NULL);
+	g_free(path);
+}
+
+static void
+on_recorder_gone(
+	gpointer	 data,
+	GObject		*box
+)
+{
+	(void)data;
+	(void)box;
+	recorder.box = NULL;
+	if (libreios_record_get_active())
+		stop_recording();
+}
+
+/* Records, and plays what it heard */
 static void
 on_record(
 	GSimpleAction	*action,
@@ -798,22 +894,28 @@ on_record(
 	gpointer	 app
 )
 {
-	gchar *path = g_build_filename(g_get_user_data_dir(), "recording.m4a", NULL);
-
 	(void)action;
 	(void)parameter;
-	if (libreios_record_get_active()) {
-		GtkWidget *video = gtk_video_new();
-
-		libreios_record_stop();
-		note("recording", "stopped");
-		gtk_video_set_filename(GTK_VIDEO(video), path);
-		gtk_window_set_child(gtk_application_get_active_window(app), video);
-		gtk_media_stream_play(gtk_video_get_media_stream(GTK_VIDEO(video)));
-	} else {
-		libreios_record_async(path, NULL, on_recording, NULL);
-	}
-	g_free(path);
+	if (recorder.box != NULL)
+		return;
+	recorder.box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 24);
+	gtk_widget_set_margin_top(recorder.box, 48);
+	recorder.status = gtk_label_new("Record something with the microphone");
+	gtk_label_set_wrap(GTK_LABEL(recorder.status), TRUE);
+	gtk_label_set_justify(GTK_LABEL(recorder.status), GTK_JUSTIFY_CENTER);
+	gtk_widget_add_css_class(recorder.status, "title-3");
+	recorder.button = gtk_button_new_with_label("Start recording");
+	gtk_widget_set_halign(recorder.button, GTK_ALIGN_CENTER);
+	g_signal_connect(recorder.button, "clicked", G_CALLBACK(on_recorder_clicked), NULL);
+	recorder.video = gtk_video_new();
+	gtk_widget_set_vexpand(recorder.video, TRUE);
+	gtk_widget_set_visible(recorder.video, FALSE);
+	gtk_box_append(GTK_BOX(recorder.box), recorder.status);
+	gtk_box_append(GTK_BOX(recorder.box), recorder.button);
+	gtk_box_append(GTK_BOX(recorder.box), recorder.video);
+	g_object_weak_ref(G_OBJECT(recorder.box), on_recorder_gone, NULL);
+	gtk_window_set_child(gtk_application_get_active_window(app), recorder.box);
+	note("page", "record");
 }
 #endif
 

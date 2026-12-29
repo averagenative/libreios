@@ -7,6 +7,9 @@ expect state.window = shown
 wait 1
 touch Click me
 expect state.clicks = 1
+# a button is named by its text, also when that changes
+touch Clicked 1
+expect state.clicks = 2
 # only the rows on the screen are there, also after scrolling
 drag 200 780 200 420
 expect state.scroll > 200

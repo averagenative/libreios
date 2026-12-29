@@ -6,39 +6,39 @@ state-file Library/Application Support/data/share/state.ini
 launch
 expect state.window = shown
 wait 3
-tap 378 85
+touch Menu
 wait 1
-tap 353 368
+touch Clipboard
 expect state.page = clipboard
 wait 1
-tap 200 125
+touch Copy picture
 expect state.clipboard = Copy picture
 wait 2
 end
 launch
 expect state.window = shown
 wait 3
-tap 378 85
+touch Menu
 wait 1
-tap 353 368
+touch Clipboard
 expect state.page = clipboard
 wait 1
-tap 200 217
+touch Paste picture
 expect state.image = 60x40
 wait 1
 screenshot picture
-tap 200 171
+touch Copy files
 expect state.clipboard = Copy files
 wait 2
 end
 launch
 expect state.window = shown
 wait 3
-tap 378 85
+touch Menu
 wait 1
-tap 353 368
+touch Clipboard
 expect state.page = clipboard
 wait 1
-tap 200 263
+touch Paste files
 expect state.files = one.txt,two words.txt
 expect state.content = one.txt

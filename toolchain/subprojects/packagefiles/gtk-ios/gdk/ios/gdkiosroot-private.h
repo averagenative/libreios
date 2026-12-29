@@ -19,15 +19,28 @@
 
 #pragma once
 
+#include "gdkiosmonitor-private.h"
 #include "gdkiossurface-private.h"
 
 G_BEGIN_DECLS
 
 gboolean _gdk_ios_root_attach (void);
+GdkIOSMonitor *_gdk_ios_root_add_first_monitor (GdkDisplay *display);
+
+/* the UIView of the window that is in use, for what iOS shows by itself */
 gpointer _gdk_ios_root_get_root_view (void);
 double _gdk_ios_root_get_scale (void);
-void _gdk_ios_root_get_bounds (int *width, int *height);
-int _gdk_ios_root_get_refresh_milli_hz (void);
-void _gdk_ios_root_set_edge_colors (guint32 top, guint32 bottom);
+void _gdk_ios_root_activate (gpointer view);
+void _gdk_ios_root_update_monitors (void);
+
+/* the window of a surface */
+void _gdk_ios_root_claim (GdkSurface *surface);
+void _gdk_ios_root_release (GdkSurface *surface);
+gboolean _gdk_ios_root_is_window (GdkSurface *surface);
+gpointer _gdk_ios_root_get_view (GdkSurface *surface);
+int _gdk_ios_root_get_offset (GdkSurface *surface);
+GdkMonitor *_gdk_ios_root_get_monitor (GdkSurface *surface);
+void _gdk_ios_root_set_title (GdkSurface *surface, const char *title);
+void _gdk_ios_root_set_edge_colors (GdkSurface *surface, guint32 top, guint32 bottom);
 
 G_END_DECLS

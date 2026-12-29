@@ -917,6 +917,16 @@ _gdk_ios_text_input_finish (gpointer data)
     [text_input unmarkText];
 }
 
+/* into the window that is in use */
+static void
+move_text_input (void)
+{
+  UIView *root = (__bridge UIView *) _gdk_ios_root_get_root_view ();
+
+  if (text_input.superview != root)
+    [root addSubview:text_input];
+}
+
 static void
 ensure_text_input (void)
 {
@@ -942,6 +952,7 @@ _gdk_ios_text_menu_show (GdkSurface           *surface,
   int x, y;
 
   ensure_text_input ();
+  move_text_input ();
   for (int i = 0; i < n_items; i++)
     {
       NSString *name = @(items[i].action);
@@ -957,7 +968,7 @@ _gdk_ios_text_menu_show (GdkSurface           *surface,
   text_input.menu_owner = owner;
   text_input.menu_closed = 0;
   gdk_surface_get_origin (surface, &x, &y);
-  text_input.menu_area = [text_input convertRect:CGRectMake (x + area->x, y + area->y, area->width, area->height)
+  text_input.menu_area = [text_input convertRect:CGRectMake (x - _gdk_ios_root_get_offset (surface) + area->x, y + area->y, area->width, area->height)
                                         fromView:(__bridge UIView *) _gdk_ios_root_get_root_view ()];
   [text_input.menu presentEditMenuWithConfiguration:
     [UIEditMenuConfiguration configurationWithIdentifier:nil
@@ -995,8 +1006,7 @@ _gdk_ios_text_input_start (const GdkIOSTextTraits *traits,
 
   ensure_text_input ();
 
-  if (text_input.window == nil)
-    [(__bridge UIView *) _gdk_ios_root_get_root_view () addSubview:text_input];
+  move_text_input ();
 
   old = text_input.traits;
   changed = old.keyboard != traits->keyboard || old.capitals != traits->capitals ||

@@ -99,6 +99,8 @@ web:
   Meson build makes with `i18n.gettext()` come along; that needs `msgfmt`.
 - An app turns with the phone. To keep one direction, set `app.orientation` to
   `portrait` or `landscape`.
+- On an iPad, `app.windows: several` gives each main window of a GTK program an
+  iPad window of its own. Without it they lie over each other, as on a phone.
 - To record sound, link `libreios-record` (pkg-config), see
   `<libreios-record.h>`, and say what for in `app.microphone`, one sentence.
 - Before a program uses Face ID, say what for in `app.face_id`, one sentence.
@@ -149,6 +151,7 @@ What works, tested in the simulator:
   iPad a mouse or trackpad
 - turning the phone, the safe area, going to the background and back
 - Arabic, Chinese and emoji, in the fonts of iOS
+- several windows on an iPad, side by side, with `app.windows: several`
 - libadwaita 1.10, with the look of the phone (dark, more contrast), and its
   layouts for narrow and wide screens: `examples/adw-demo`
 - drawing with the GPU, through Vulkan on Metal (MoltenVK); GTK falls back to

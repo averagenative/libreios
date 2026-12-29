@@ -29,6 +29,7 @@
 #include "gdkiosdisplay-private.h"
 #include "gdkiosevents-private.h"
 #include "gdkioskeysyms-private.h"
+#include "gdkiosroot-private.h"
 #include "gdkiostextinput-private.h"
 #include "gdkiosview-private.h"
 
@@ -102,7 +103,7 @@ is_typing (UIKey *key)
 {
   CGPoint p = [recognizer locationInView:self];
 
-  _gdk_ios_events_deliver_motion (p.x, p.y);
+  _gdk_ios_events_deliver_motion (p.x + self.offset, p.y);
 }
 
 - (void)onScroll:(UIPanGestureRecognizer *)recognizer
@@ -126,6 +127,8 @@ is_typing (UIKey *key)
     {
       CGPoint p = [touch locationInView:self];
 
+      p.x += self.offset;
+
       if (touch.type != UITouchTypeIndirectPointer)
         _gdk_ios_events_deliver_touch (touch_type, (__bridge gpointer) touch,
                                        touch.timestamp, p.x, p.y);
@@ -143,6 +146,7 @@ is_typing (UIKey *key)
 
 - (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event
 {
+  _gdk_ios_root_activate ((__bridge gpointer) self);
   [self deliver:touches event:event touch:GDK_TOUCH_BEGIN pointer:GDK_BUTTON_PRESS];
 }
 
@@ -202,6 +206,8 @@ is_typing (UIKey *key)
 - (void)pressesBegan:(NSSet<UIPress *> *)presses withEvent:(UIPressesEvent *)event
 {
   BOOL handled = NO;
+
+  _gdk_ios_root_activate ((__bridge gpointer) self);
 
   for (UIPress *press in presses)
     {

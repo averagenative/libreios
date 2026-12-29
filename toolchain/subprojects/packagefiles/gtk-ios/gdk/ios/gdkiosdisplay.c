@@ -337,6 +337,7 @@ _gdk_ios_display_forget_surface (GdkIOSDisplay *self,
   self->popups = g_list_remove (self->popups, surface);
   if (self->focus == surface)
     self->focus = NULL;
+  _gdk_ios_root_release (surface);
   _gdk_ios_display_update_focus (self);
 }
 
@@ -346,20 +347,40 @@ _gdk_ios_display_bounds_changed (void)
   if (the_display == NULL)
     return;
 
-  _gdk_ios_monitor_update (the_display->monitor);
+  _gdk_ios_root_update_monitors ();
 
   for (GList *l = the_display->toplevels; l != NULL; l = l->next)
     gdk_surface_request_layout (GDK_SURFACE (l->data));
 }
 
-static void
-set_suspended (GdkIOSDisplay *self,
-               gboolean       suspended)
+/* The toplevels of a window come to the front, in the order that they had */
+void
+_gdk_ios_display_raise (GdkIOSDisplay *self,
+                        GdkIOSMonitor *monitor)
+{
+  GList *front = NULL, *others = NULL;
+
+  for (GList *l = self->toplevels; l != NULL; l = l->next)
+    if (_gdk_ios_root_get_monitor (l->data) == GDK_MONITOR (monitor))
+      front = g_list_append (front, l->data);
+    else
+      others = g_list_append (others, l->data);
+  g_list_free (self->toplevels);
+  self->toplevels = g_list_concat (front, others);
+  _gdk_ios_display_update_focus (self);
+}
+
+/* MONITOR is NULL for all windows */
+void
+_gdk_ios_display_set_suspended (GdkIOSDisplay *self,
+                                GdkIOSMonitor *monitor,
+                                gboolean       suspended)
 {
   for (GList *l = self->toplevels; l != NULL; l = l->next)
-    gdk_synthesize_surface_state (GDK_SURFACE (l->data),
-                                  suspended ? 0 : GDK_TOPLEVEL_STATE_SUSPENDED,
-                                  suspended ? GDK_TOPLEVEL_STATE_SUSPENDED : 0);
+    if (monitor == NULL || _gdk_ios_root_get_monitor (l->data) == GDK_MONITOR (monitor))
+      gdk_synthesize_surface_state (GDK_SURFACE (l->data),
+                                    suspended ? 0 : GDK_TOPLEVEL_STATE_SUSPENDED,
+                                    suspended ? GDK_TOPLEVEL_STATE_SUSPENDED : 0);
 
   /* The app stops soon after this returns, so let the program know now. */
   if (suspended)
@@ -376,17 +397,18 @@ watch_app_state (GdkIOSDisplay *self)
   [center addObserverForName:UIApplicationDidEnterBackgroundNotification
                       object:nil
                        queue:nil
-                  usingBlock:^(NSNotification *note) { set_suspended (self, TRUE); }];
+                  usingBlock:^(NSNotification *note) { _gdk_ios_display_set_suspended (self, NULL, TRUE); }];
   [center addObserverForName:UIApplicationWillEnterForegroundNotification
                       object:nil
                        queue:nil
-                  usingBlock:^(NSNotification *note) { set_suspended (self, FALSE); }];
+                  usingBlock:^(NSNotification *note) { _gdk_ios_display_set_suspended (self, NULL, FALSE); }];
 }
 
 GdkDisplay *
 _gdk_ios_display_open (const char *display_name)
 {
   GdkIOSDisplay *self;
+  GdkIOSMonitor *monitor;
 
   if (the_display != NULL)
     return GDK_DISPLAY (the_display);
@@ -405,9 +427,9 @@ _gdk_ios_display_open (const char *display_name)
   self->keymap = g_object_new (GDK_TYPE_IOS_KEYMAP,
                                "display", self,
                                NULL);
-  self->monitor = _gdk_ios_monitor_new (GDK_DISPLAY (self));
-  g_list_store_append (self->monitors, self->monitor);
-  g_object_unref (self->monitor);
+  monitor = _gdk_ios_root_add_first_monitor (GDK_DISPLAY (self));
+  g_list_store_append (self->monitors, monitor);
+  g_object_unref (monitor);
 
   self->seat = GDK_SEAT (_gdk_ios_seat_new (GDK_DISPLAY (self)));
   self->core_pointer = gdk_seat_get_pointer (self->seat);

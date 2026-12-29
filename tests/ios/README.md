@@ -81,6 +81,11 @@ simulator with iPadOS 18: `tests/ios/gtk/other-app/install <udid>` first.
 A file from the Files app cannot be dropped in a simulator, on any app: iOS says
 that it may not be opened, and the app waits or crashes in Apple's code.
 
+`gtk/windows.steps` and `gtk/windows-close.steps` open two windows of the demo,
+on an 11 inch iPad with iPadOS 18. Run them before `gtk/pointer.steps`: after a click of a mouse iPadOS
+keeps its keyboard small until the next `run`. Install the demo anew for them, as
+iPadOS brings back the windows of the last time.
+
 ## A Japanese keyboard
 
 `gtk/japanese.steps` needs one as the first keyboard. In a simulator that is

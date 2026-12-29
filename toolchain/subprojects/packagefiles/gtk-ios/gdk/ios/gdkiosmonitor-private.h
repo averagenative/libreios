@@ -38,7 +38,7 @@ struct _GdkIOSMonitorClass
   GdkMonitorClass parent_class;
 };
 
-GdkIOSMonitor *_gdk_ios_monitor_new (GdkDisplay *display);
-void _gdk_ios_monitor_update (GdkIOSMonitor *self);
+GdkIOSMonitor *_gdk_ios_monitor_new (GdkDisplay *display, gpointer view);
+void _gdk_ios_monitor_update (GdkIOSMonitor *self, gpointer view);
 
 G_END_DECLS

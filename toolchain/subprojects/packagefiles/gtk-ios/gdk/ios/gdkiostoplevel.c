@@ -70,7 +70,7 @@ gdk_ios_toplevel_configure (GdkIOSToplevel *self)
   int win_w;
   int win_h;
 
-  gdk_monitor_get_geometry (GDK_MONITOR (display->monitor), &bounds);
+  gdk_monitor_get_geometry (_gdk_ios_root_get_monitor (surface), &bounds);
   if (bounds.width <= 0 || bounds.height <= 0)
     return;
 
@@ -122,7 +122,9 @@ gdk_ios_toplevel_present (GdkToplevel *toplevel,
       self->layout = gdk_toplevel_layout_copy (layout);
     }
 
+  _gdk_ios_root_claim (surface);
   _gdk_ios_surface_attach_layer (surface_impl);
+  _gdk_ios_root_set_title (surface, self->title);
 
   CALayer *layer = (__bridge CALayer *) surface_impl->layer;
   layer.hidden = NO;
@@ -275,6 +277,7 @@ gdk_ios_toplevel_set_property (GObject *object,
     case IOS_TOPLEVEL_N_PROPERTIES + GDK_TOPLEVEL_PROP_TITLE:
       g_clear_pointer (&self->title, g_free);
       self->title = g_value_dup_string (value);
+      _gdk_ios_root_set_title (surface, self->title);
       g_object_notify_by_pspec (G_OBJECT (surface), pspec);
       break;
 

@@ -27,6 +27,7 @@
 #include "gdkpopupprivate.h"
 
 #include "gdkiosdisplay-private.h"
+#include "gdkiosroot-private.h"
 #include "gdkiossurface-private.h"
 
 struct _GdkIOSPopup
@@ -62,12 +63,12 @@ gdk_ios_popup_present (GdkPopup *popup,
   int root_x;
   int root_y;
 
-  gdk_monitor_get_geometry (GDK_MONITOR (display->monitor), &bounds);
+  gdk_monitor_get_geometry (_gdk_ios_root_get_monitor (surface), &bounds);
 
   gdk_surface_layout_popup_helper (surface,
                                    width, height,
                                    0, 0, 0, 0,
-                                   GDK_MONITOR (display->monitor),
+                                   _gdk_ios_root_get_monitor (surface),
                                    &bounds,
                                    layout,
                                    GDK_SURFACE_LAYOUT_POPUP_HELPER_DEFAULT,

@@ -454,3 +454,21 @@ All in the simulator; the phone is still to do.
 - UIKit calls back from within the poll of GLib's loop. Code that waits with
   `g_main_context_iteration()` has to be woken with `g_main_context_wakeup()`.
 - Checked by saving two pages as a PDF. Not tried with a printer.
+
+## Results: windows of an iPad
+
+- `app.windows: several` puts a scene manifest into the app. Without it, and on
+  every phone, all is as before: one window, and toplevels over each other.
+- For GDK each iPad window is a monitor. They lie side by side in one space, far
+  apart, so a place alone says which window it is in. Menus, dialogs, touches
+  and drags needed no code for several windows.
+- A toplevel without a parent opens a window of iOS; its dialogs stay in it. It
+  draws before iOS has made the window.
+- A window that the user closes is a delete event, which a program can refuse:
+  then the window comes back. The last window does not end the program.
+- The button of iPadOS for a new window activates the `GApplication`. A program
+  that opens nothing then loses the empty window after two seconds.
+- At the start iOS brings back earlier windows in any order. The program takes
+  one that is seen; another that is seen counts as a new window.
+- Changes of dark mode or text size are watched in the first window; not checked
+  when the user has closed that one.

@@ -130,6 +130,10 @@ gtk_ios_window_is_main (GtkWindow *window)
 {
   static GtkWindow *main_window;
 
+  /* with windows of iOS, which have a button to close them */
+  if (UIApplication.sharedApplication.supportsMultipleScenes)
+    return gtk_window_get_transient_for (window) == NULL;
+
   if (main_window == NULL && gtk_window_get_transient_for (window) == NULL)
     g_set_weak_pointer (&main_window, window);
 
@@ -248,7 +252,7 @@ gtk_ios_window_drawn (GtkWidget     *widget,
 
   surface = gtk_native_get_surface (GTK_NATIVE (widget));
   middle = gdk_surface_get_width (surface) / 2;
-  _gdk_ios_root_set_edge_colors (get_color (root, middle, 0),
+  _gdk_ios_root_set_edge_colors (surface, get_color (root, middle, 0),
                                  get_color (root, middle, gdk_surface_get_height (surface) - 1));
 }
 

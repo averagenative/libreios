@@ -140,11 +140,25 @@ stop_awaiting_frame (GdkIOSSurface *self)
   g_object_unref (self);
 }
 
+/* A toplevel that was hidden can be in another window than before */
+static void
+move_to_root (GdkIOSSurface *self)
+{
+  UIView *root = (__bridge UIView *) _gdk_ios_root_get_view (GDK_SURFACE (self));
+  UIView *container = (__bridge UIView *) self->view;
+
+  if (container.superview != root)
+    [root addSubview:container];
+}
+
 void
 _gdk_ios_surface_attach_layer (GdkIOSSurface *self)
 {
   if (self->layer != NULL)
-    return;
+    {
+      move_to_root (self);
+      return;
+    }
 
   UIView *container = [[UIView alloc] initWithFrame:CGRectZero];
   container.backgroundColor = [UIColor clearColor];
@@ -164,8 +178,7 @@ _gdk_ios_surface_attach_layer (GdkIOSSurface *self)
   self->layer = (__bridge_retained gpointer) container.layer;
   self->image_view = (__bridge_retained gpointer) image_view;
 
-  UIView *root = (__bridge UIView *) _gdk_ios_root_get_root_view ();
-  [root addSubview:container];
+  move_to_root (self);
 }
 
 #ifdef GDK_RENDERING_VULKAN
@@ -294,7 +307,7 @@ _gdk_ios_surface_apply_frame (GdkIOSSurface *self,
   if (self->view != NULL)
     {
       UIView *container = (__bridge UIView *) self->view;
-      CGRect frame = CGRectMake (x, y, width, height);
+      CGRect frame = CGRectMake (x - _gdk_ios_root_get_offset (surface), y, width, height);
 
       if (!CGRectEqualToRect (container.frame, frame))
         {

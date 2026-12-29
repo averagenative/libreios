@@ -28,6 +28,7 @@ static const Field fields[] = {
 	{ "app.background", G_STRUCT_OFFSET(LiConfig, background), FALSE, FALSE },
 	{ "app.languages", G_STRUCT_OFFSET(LiConfig, languages), TRUE, FALSE },
 	{ "app.orientation", G_STRUCT_OFFSET(LiConfig, orientation), FALSE, FALSE },
+	{ "app.windows", G_STRUCT_OFFSET(LiConfig, windows), FALSE, FALSE },
 	{ "app.microphone", G_STRUCT_OFFSET(LiConfig, microphone), FALSE, FALSE },
 	{ "app.face_id", G_STRUCT_OFFSET(LiConfig, face_id), FALSE, FALSE },
 	{ "build.system", G_STRUCT_OFFSET(LiConfig, system), FALSE, FALSE },
@@ -228,6 +229,12 @@ check(
 	if (config->orientation != NULL && !g_str_equal(config->orientation, "portrait") &&
 	    !g_str_equal(config->orientation, "landscape"))
 		return fail(error, "app.orientation is \"%s\": use portrait or landscape", config->orientation);
+	if (config->windows != NULL && !g_str_equal(config->windows, "one") && !g_str_equal(config->windows, "several"))
+		return fail(error, "app.windows is \"%s\": use one or several", config->windows);
+	if (g_strcmp0(config->windows, "several") == 0 && config->kind != LI_KIND_GTK)
+		return fail(error, "app.windows: several is only for kind: gtk");
+	if (g_strcmp0(config->windows, "several") == 0 && config->orientation != NULL)
+		return fail(error, "app.windows: several needs every direction: remove app.orientation");
 	for (i = 0; i < config->languages->len; i++)
 		if (!g_regex_match_simple("^[a-z]{2,3}(_[A-Z]{2})?(@[a-z]+)?$", g_ptr_array_index(config->languages, i),
 			G_REGEX_DOLLAR_ENDONLY, 0))
@@ -346,6 +353,7 @@ li_config_free(LiConfig *config)
 	g_free(config->prompt);
 	g_free(config->background);
 	g_free(config->orientation);
+	g_free(config->windows);
 	g_free(config->microphone);
 	g_free(config->face_id);
 	g_free(config->identity);

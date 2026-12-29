@@ -41,7 +41,9 @@
 #include "gdkiosclipboard-private.h"
 #include "gdkiosdisplay-private.h"
 #include "gdkiosdnd-private.h"
+#include "gdkiosroot-private.h"
 #include "gdkiossurface-private.h"
+#include "gdkiosview-private.h"
 
 /* Drag and drop, inside of the app and between apps.
  *
@@ -581,12 +583,23 @@ gdk_ios_drop_init (GdkIOSDrop *self)
 @property (nonatomic) GdkDrop *drop; /* a reference */
 @end
 
+static CGPoint
+get_place (id<UIDragDropSession> session,
+           id<UIInteraction>     interaction)
+{
+  CGPoint point = [session locationInView:interaction.view];
+
+  point.x += ((GdkIOSView *) interaction.view).offset;
+
+  return point;
+}
+
 @implementation GdkIOSDnd
 
 - (NSArray<UIDragItem *> *)dragInteraction:(UIDragInteraction *)interaction
                   itemsForBeginningSession:(id<UIDragSession>)session
 {
-  CGPoint point = [session locationInView:interaction.view];
+  CGPoint point = get_place (session, interaction);
   GdkIOSDisplay *display = gdk_ios_display_get_instance ();
   GdkTexture *texture = NULL;
   graphene_rect_t area;
@@ -616,7 +629,7 @@ gdk_ios_drop_init (GdkIOSDrop *self)
 
       self.picture = [UIImage imageWithData:[NSData dataWithBytes:g_bytes_get_data (bytes, NULL)
                                                            length:g_bytes_get_size (bytes)]];
-      self.area = CGRectMake (GDK_SURFACE (surface)->x + area.origin.x, GDK_SURFACE (surface)->y + area.origin.y,
+      self.area = CGRectMake (GDK_SURFACE (surface)->x - _gdk_ios_root_get_offset (GDK_SURFACE (surface)) + area.origin.x, GDK_SURFACE (surface)->y + area.origin.y,
                               area.size.width, area.size.height);
       g_bytes_unref (bytes);
       g_object_unref (texture);
@@ -700,7 +713,7 @@ willAnimateCancelWithAnimator:(id<UIDragAnimating>)animator
 - (UIDropProposal *)dropInteraction:(UIDropInteraction *)interaction
                    sessionDidUpdate:(id<UIDropSession>)session
 {
-  CGPoint point = [session locationInView:interaction.view];
+  CGPoint point = get_place (session, interaction);
   GdkIOSDisplay *display = gdk_ios_display_get_instance ();
   GdkDrag *drag = session.localDragSession != nil ? self.drag : NULL;
   GdkDragAction action;
@@ -747,7 +760,7 @@ willAnimateCancelWithAnimator:(id<UIDragAnimating>)animator
 - (void)dropInteraction:(UIDropInteraction *)interaction
             performDrop:(id<UIDropSession>)session
 {
-  CGPoint point = [session locationInView:interaction.view];
+  CGPoint point = get_place (session, interaction);
 
   GdkIOSDrop *drop = (GdkIOSDrop *) self.drop;
 
@@ -781,7 +794,9 @@ _gdk_ios_dnd_install (gpointer view)
   static GdkIOSDnd *delegate; /* the interactions do not hold it */
   UIDragInteraction *drag;
 
-  delegate = [GdkIOSDnd new];
+  /* one for all windows: a drag goes from one to the other */
+  if (delegate == nil)
+    delegate = [GdkIOSDnd new];
   drag = [[UIDragInteraction alloc] initWithDelegate:delegate];
   drag.enabled = YES; /* a phone needs this */
   [(__bridge UIView *) view addInteraction:drag];

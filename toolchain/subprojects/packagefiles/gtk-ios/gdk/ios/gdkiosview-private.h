@@ -26,4 +26,5 @@
 
 @interface GdkIOSView : UIView
 @property (nonatomic) guint button;
+@property (nonatomic) int offset; /* of the window, see gdkiosroot.c */
 @end

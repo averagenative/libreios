@@ -187,6 +187,9 @@ li_info_plist(
 	/* a mouse is a mouse, not a finger */
 	if (config->kind == LI_KIND_GTK)
 		g_string_append(text, "\t<key>UIApplicationSupportsIndirectInputEvents</key><true/>\n");
+	if (g_strcmp0(config->windows, "several") == 0)
+		g_string_append(text, "\t<key>UIApplicationSceneManifest</key><dict>"
+			"<key>UIApplicationSupportsMultipleScenes</key><true/></dict>\n");
 	/* iOS ends a program that asks for one of these without it */
 	if (config->microphone != NULL)
 		plist_string(text, "NSMicrophoneUsageDescription", config->microphone);

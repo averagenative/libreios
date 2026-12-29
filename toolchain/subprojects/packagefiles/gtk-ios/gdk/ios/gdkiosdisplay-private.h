@@ -36,7 +36,6 @@ struct _GdkIOSDisplay
 {
   GdkDisplay parent_instance;
 
-  GdkIOSMonitor *monitor;
   GListStore *monitors;
   GdkSeat *seat;
   GdkKeymap *keymap;
@@ -67,6 +66,11 @@ GdkIOSSurface *_gdk_ios_display_surface_at (GdkIOSDisplay *self,
                                             double *local_x,
                                             double *local_y);
 void _gdk_ios_display_bounds_changed (void);
+void _gdk_ios_display_raise (GdkIOSDisplay *self,
+                             GdkIOSMonitor *monitor);
+void _gdk_ios_display_set_suspended (GdkIOSDisplay *self,
+                                     GdkIOSMonitor *monitor,
+                                     gboolean       suspended);
 void _gdk_ios_display_update_focus (GdkIOSDisplay *self);
 void _gdk_ios_display_forget_surface (GdkIOSDisplay *self,
                                       GdkSurface    *surface);

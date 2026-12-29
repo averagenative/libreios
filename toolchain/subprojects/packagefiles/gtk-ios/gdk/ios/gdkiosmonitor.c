@@ -22,7 +22,10 @@
 
 #include "config.h"
 
+#import <UIKit/UIKit.h>
+
 #include "gdkiosroot-private.h"
+#include "gdkiosview-private.h"
 #include "gdkiosmonitor-private.h"
 
 G_DEFINE_TYPE (GdkIOSMonitor, gdk_ios_monitor, GDK_TYPE_MONITOR)
@@ -37,19 +40,18 @@ gdk_ios_monitor_init (GdkIOSMonitor *self)
 {
 }
 
+/* VIEW is the UIView of the window that the monitor stands for */
 void
-_gdk_ios_monitor_update (GdkIOSMonitor *self)
+_gdk_ios_monitor_update (GdkIOSMonitor *self,
+                         gpointer       view)
 {
-  int width = 0;
-  int height = 0;
+  GdkIOSView *root = (__bridge GdkIOSView *) view;
+  UIScreen *screen = root.window != nil ? root.window.screen : UIScreen.mainScreen;
+  GdkRectangle geometry = { root.offset, 0, (int) floor (root.bounds.size.width), (int) floor (root.bounds.size.height) };
 
-  _gdk_ios_root_get_bounds (&width, &height);
-
-  GdkRectangle geometry = { 0, 0, width, height };
   gdk_monitor_set_geometry (GDK_MONITOR (self), &geometry);
-  gdk_monitor_set_scale (GDK_MONITOR (self), _gdk_ios_root_get_scale ());
-  gdk_monitor_set_refresh_rate (GDK_MONITOR (self),
-                                _gdk_ios_root_get_refresh_milli_hz ());
+  gdk_monitor_set_scale (GDK_MONITOR (self), screen.scale);
+  gdk_monitor_set_refresh_rate (GDK_MONITOR (self), (int) MAX (screen.maximumFramesPerSecond, 60) * 1000);
   gdk_monitor_set_connector (GDK_MONITOR (self), "ios-0");
   gdk_monitor_set_model (GDK_MONITOR (self), "iOS display");
   gdk_monitor_set_manufacturer (GDK_MONITOR (self), "Apple");
@@ -57,13 +59,14 @@ _gdk_ios_monitor_update (GdkIOSMonitor *self)
 }
 
 GdkIOSMonitor *
-_gdk_ios_monitor_new (GdkDisplay *display)
+_gdk_ios_monitor_new (GdkDisplay *display,
+                      gpointer    view)
 {
   GdkIOSMonitor *self = g_object_new (GDK_TYPE_IOS_MONITOR,
                                       "display", display,
                                       NULL);
 
-  _gdk_ios_monitor_update (self);
+  _gdk_ios_monitor_update (self, view);
 
   return self;
 }

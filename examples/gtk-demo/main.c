@@ -817,6 +817,34 @@ on_record(
 }
 #endif
 
+/* An iPad shows it beside the first one, see app.windows in libreios.yaml */
+static void
+on_new_window(
+	GSimpleAction	*action,
+	GVariant	*parameter,
+	gpointer	 app
+)
+{
+	(void)action;
+	(void)parameter;
+	g_application_activate(app);
+}
+
+static void
+on_windows_changed(
+	GtkApplication	*app,
+	GtkWindow	*window,
+	gpointer	 data
+)
+{
+	gchar *number = g_strdup_printf("%u", g_list_length(gtk_application_get_windows(app)));
+
+	(void)window;
+	(void)data;
+	note("windows", number);
+	g_free(number);
+}
+
 static void
 draw_page(
 	GtkPrintOperation	*print,
@@ -1165,6 +1193,8 @@ on_activate(
 	g_menu_append(menu, "Record", "app.record");
 #endif
 	g_menu_append(menu, "Drag and drop", "app.drag");
+	g_menu_append(menu, "New window", "app.new-window");
+	g_menu_append(menu, "Close window", "window.close");
 	g_menu_append(menu, "Print pages", "app.print");
 	g_menu_append(menu, "Print a PDF", "app.print-pdf");
 	gtk_menu_button_set_icon_name(GTK_MENU_BUTTON(menu_button), "open-menu-symbolic");
@@ -1259,6 +1289,7 @@ main(
 #ifdef HAVE_RECORD
 		{ "record", on_record, NULL, NULL, NULL, { 0 } },
 #endif
+		{ "new-window", on_new_window, NULL, NULL, NULL, { 0 } },
 		{ "print", on_print, NULL, NULL, NULL, { 0 } },
 		{ "print-pdf", on_print_pdf, NULL, NULL, NULL, { 0 } },
 		{ "drag", on_drag_page, NULL, NULL, NULL, { 0 } },
@@ -1278,6 +1309,8 @@ main(
 	app = gtk_application_new("org.libreios.gtkdemo", G_APPLICATION_DEFAULT_FLAGS);
 	g_action_map_add_action_entries(G_ACTION_MAP(app), actions, G_N_ELEMENTS(actions), app);
 	g_signal_connect(app, "activate", G_CALLBACK(on_activate), NULL);
+	g_signal_connect_after(app, "window-added", G_CALLBACK(on_windows_changed), NULL);
+	g_signal_connect_after(app, "window-removed", G_CALLBACK(on_windows_changed), NULL);
 	gtk_application_set_accels_for_action(app, "app.shortcut", accels);
 	status = g_application_run(G_APPLICATION(app), argc, argv);
 	g_object_unref(app);

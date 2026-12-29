@@ -26,6 +26,12 @@
 @property (nonatomic, strong) UIWindow *window;
 @end
 
+/* A window of an iPad, for an app with app.windows: several. The backend of GTK
+ * looks for the UIWindow that is made here. */
+@interface SceneDelegate : UIResponder <UIWindowSceneDelegate>
+@property (nonatomic, strong) UIWindow *window;
+@end
+
 @implementation AppDelegate
 
 /* Below the windows of the program: seen until the first one, and when the
@@ -103,21 +109,66 @@
 	[self showProblem:[NSString stringWithFormat:@"The program ended with status %d.", status]];
 }
 
+/* The program starts with its first window; the others are for the backend of GTK */
+- (UIWindow *)windowForScene:(UIWindowScene *)scene
+{
+	NSDictionary *settings = [NSDictionary dictionaryWithContentsOfURL:
+		[NSBundle.mainBundle URLForResource:@"libreios" withExtension:@"plist"]];
+	UIWindow *window = [[UIWindow alloc] initWithWindowScene:scene];
+
+	window.rootViewController = [UIViewController new];
+	window.rootViewController.view.backgroundColor = li_color_from_hex(settings[@"background"]);
+	[window makeKeyAndVisible];
+	if (self.window == nil) {
+		self.window = window;
+		[self startProgram:settings[@"program"]];
+	}
+	return window;
+}
+
+- (void)startProgram:(NSString *)name
+{
+	NSTimer *timer = [NSTimer timerWithTimeInterval:0 repeats:NO block:^(NSTimer *fired) {
+		[self runProgram:name];
+	}];
+
+	[NSRunLoop.mainRunLoop addTimer:timer forMode:NSRunLoopCommonModes];
+}
+
+- (UISceneConfiguration *)application:(UIApplication *)application
+	configurationForConnectingSceneSession:(UISceneSession *)session options:(UISceneConnectionOptions *)options
+{
+	UISceneConfiguration *configuration =
+		[UISceneConfiguration configurationWithName:nil sessionRole:session.role];
+
+	configuration.delegateClass = SceneDelegate.class;
+	return configuration;
+}
+
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)options
 {
 	NSDictionary *settings = [NSDictionary dictionaryWithContentsOfURL:
 		[NSBundle.mainBundle URLForResource:@"libreios" withExtension:@"plist"]];
-	NSTimer *timer = [NSTimer timerWithTimeInterval:0 repeats:NO block:^(NSTimer *fired) {
-		[self runProgram:settings[@"program"]];
-	}];
 
 	li_notify_install();
+	if ([NSBundle.mainBundle objectForInfoDictionaryKey:@"UIApplicationSceneManifest"] != nil)
+		return YES;
 	self.window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
 	self.window.rootViewController = [UIViewController new];
 	self.window.rootViewController.view.backgroundColor = li_color_from_hex(settings[@"background"]);
 	[self.window makeKeyAndVisible];
-	[NSRunLoop.mainRunLoop addTimer:timer forMode:NSRunLoopCommonModes];
+	[self startProgram:settings[@"program"]];
 	return YES;
+}
+
+@end
+
+@implementation SceneDelegate
+
+- (void)scene:(UIScene *)scene willConnectToSession:(UISceneSession *)session options:(UISceneConnectionOptions *)options
+{
+	if ([scene isKindOfClass:UIWindowScene.class])
+		self.window = [(AppDelegate *)UIApplication.sharedApplication.delegate windowForScene:(UIWindowScene *)scene];
 }
 
 @end

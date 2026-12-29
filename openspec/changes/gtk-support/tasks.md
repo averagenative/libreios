@@ -85,7 +85,7 @@ version. "Sim" is the simulator; "phone" is a real iPhone.
 
 ## 11. iPad windows, printing, push
 
-- [ ] 11.1 Show each GTK toplevel in its own iPad window when the project file allows it; check two windows side by side, and closing one
+- [x] 11.1 Show each GTK toplevel in its own iPad window when the project file allows it; check two windows side by side, and closing one
 - [x] 11.2 Print through the iOS print dialog; check by saving a page as a PDF
 - [ ] 11.3 Push: the entitlement, the device token, and messages for the program; check on the phone with a test message, and that a build without the key in the project file asks for nothing
 

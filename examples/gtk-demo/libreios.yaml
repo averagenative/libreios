@@ -4,6 +4,7 @@ app:
   id: org.libreios.gtkdemo
   version: 0.1.0
   microphone: The demo records a sound and plays it to you.
+  windows: several
   languages: [ar, de, ja, zh_CN]
 kind: gtk
 build:

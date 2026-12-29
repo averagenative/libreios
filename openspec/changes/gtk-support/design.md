@@ -567,6 +567,16 @@ GLib took UTC for the local time on an iPhone: an app may not read
 and GLib does so now. A simulator has the files of the Mac, so it never showed the
 fault. On the 12 the zone and the offset are right. Named zones worked before.
 
+## Results: files after a new start
+
+iOS lets an app into a picked file only until the app ends. GNOME Text Editor
+leaves out recent files that it cannot see, and deletes them from its list, so the
+list was empty after each start. GTK now keeps a bookmark of each file and folder
+that the person picks, the last 100, in `gtk-4.0/ios-files.plist` of the data
+directory, and opens them before the program looks for its files. A program that
+clears its own list does not clear these. A file that was moved has another path
+then, and the program does not find it.
+
 ## Results: a secret behind Face ID
 
 `libreios-device-key` has the functions, answers and errors of LibreDroid's. A key

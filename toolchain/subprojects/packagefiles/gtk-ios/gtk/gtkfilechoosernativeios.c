@@ -25,6 +25,7 @@
 #include "deprecated/gtkdialog.h"
 #include "deprecated/gtkfilechooser.h"
 #include "gtkfilefilter.h"
+#include "gtkprivate.h"
 
 #include "gdk/ios/gdkiosroot-private.h"
 
@@ -33,6 +34,108 @@
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
 G_GNUC_BEGIN_IGNORE_DEPRECATIONS
+
+/* iOS lets the app into a file outside its folder only until the app ends,
+ * unless the app keeps a "bookmark" of it. A program remembers the path, in its
+ * recent files or in a session, so the bookmarks are kept here and opened at the
+ * next start, before the program looks for its files. The newest come first. */
+#define MAX_KEPT_FILES 100
+
+static NSURL *
+get_kept_files_url (void)
+{
+  return [NSURL fileURLWithPath:[@(g_get_user_data_dir ()) stringByAppendingPathComponent:@"gtk-4.0/ios-files.plist"]];
+}
+
+static NSArray<NSDictionary *> *
+load_kept_files (void)
+{
+  NSArray *kept = [NSArray arrayWithContentsOfURL:get_kept_files_url () error:nil];
+  NSMutableArray<NSDictionary *> *valid = [NSMutableArray array];
+
+  for (NSDictionary *item in kept)
+    if ([item isKindOfClass:[NSDictionary class]] &&
+        [item[@"path"] isKindOfClass:[NSString class]] &&
+        [item[@"bookmark"] isKindOfClass:[NSData class]])
+      [valid addObject:item];
+
+  return valid;
+}
+
+static void
+save_kept_files (NSArray<NSDictionary *> *kept)
+{
+  NSURL *url = get_kept_files_url ();
+  NSData *data = [NSPropertyListSerialization dataWithPropertyList:kept
+                                                            format:NSPropertyListBinaryFormat_v1_0
+                                                           options:0
+                                                             error:nil];
+
+  [NSFileManager.defaultManager createDirectoryAtURL:url.URLByDeletingLastPathComponent
+                         withIntermediateDirectories:YES
+                                          attributes:nil
+                                               error:nil];
+  [data writeToURL:url options:NSDataWritingAtomic error:nil];
+}
+
+/* The program has access to URLS now */
+static void
+keep_files (NSArray<NSURL *> *urls)
+{
+  NSMutableArray<NSDictionary *> *kept = [NSMutableArray array];
+  NSMutableSet<NSString *> *paths = [NSMutableSet set];
+
+  for (NSURL *url in urls)
+    {
+      NSData *bookmark = [url bookmarkDataWithOptions:NSURLBookmarkCreationMinimalBookmark
+                       includingResourceValuesForKeys:nil
+                                        relativeToURL:nil
+                                                error:nil];
+
+      if (bookmark == nil || [paths containsObject:url.path])
+        continue;
+      [paths addObject:url.path];
+      [kept addObject:@{ @"path": url.path, @"bookmark": bookmark }];
+    }
+  for (NSDictionary *item in load_kept_files ())
+    if (![paths containsObject:item[@"path"]])
+      [kept addObject:item];
+  if (kept.count > MAX_KEPT_FILES)
+    [kept removeObjectsInRange:NSMakeRange (MAX_KEPT_FILES, kept.count - MAX_KEPT_FILES)];
+  save_kept_files (kept);
+}
+
+void
+gtk_ios_open_kept_files (void)
+{
+  static gboolean opened = FALSE;
+  gint64 start = g_get_monotonic_time ();
+  NSArray<NSDictionary *> *kept;
+  guint n_opened = 0;
+
+  if (opened)
+    return;
+  opened = TRUE;
+
+  kept = load_kept_files ();
+  for (NSDictionary *item in kept)
+    {
+      BOOL stale = NO;
+      NSURL *url = [NSURL URLByResolvingBookmarkData:item[@"bookmark"]
+                                             options:NSURLBookmarkResolutionWithoutUI | NSURLBookmarkResolutionWithoutMounting
+                                       relativeToURL:nil
+                                 bookmarkDataIsStale:&stale
+                                               error:nil];
+
+      /* One that does not open stays: a file of iCloud can be back later */
+      if ([url startAccessingSecurityScopedResource])
+        n_opened++;
+    }
+
+  if (kept.count > 0)
+    g_debug ("Opened %u of %u kept files in %d ms", n_opened, (guint) kept.count,
+             (int) ((g_get_monotonic_time () - start) / 1000));
+}
 
 /* The picker keeps no strong reference to its delegate: mode_data has it. */
 @interface GtkIOSFilePicker : NSObject <UIDocumentPickerDelegate,
@@ -81,6 +184,7 @@ G_GNUC_BEGIN_IGNORE_DEPRECATIONS
       [url startAccessingSecurityScopedResource];
       [paths addObject:url.path];
     }
+  keep_files (urls);
   [self answer:paths];
 }
 

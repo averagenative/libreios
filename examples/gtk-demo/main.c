@@ -348,6 +348,44 @@ on_setting(
 	save_state();
 }
 
+static gchar *
+last_file_path(void)
+{
+	return g_build_filename(g_get_user_data_dir(), "last-file", NULL);
+}
+
+/* The next start of the program looks whether it can still read FILE */
+static void
+remember_file(GFile *file)
+{
+	gchar *path = last_file_path();
+	gchar *uri = g_file_get_uri(file);
+
+	g_file_set_contents(path, uri, -1, NULL);
+	g_free(uri);
+	g_free(path);
+}
+
+static void
+note_last_file(void)
+{
+	gchar *path = last_file_path();
+	gchar *uri;
+
+	if (g_file_get_contents(path, &uri, NULL, NULL)) {
+		GFile *file = g_file_new_for_uri(uri);
+		GError *error = NULL;
+		GFileInputStream *stream = g_file_read(file, NULL, &error);
+
+		note("last-file", stream != NULL ? "readable" : error->message);
+		g_clear_error(&error);
+		g_clear_object(&stream);
+		g_object_unref(file);
+		g_free(uri);
+	}
+	g_free(path);
+}
+
 /* What came back from a file dialog: the names, and the start of the first */
 static void
 note_files(
@@ -370,6 +408,8 @@ note_files(
 		gchar *content = NULL;
 		gsize length = 0;
 
+		if (i == 0)
+			remember_file(file);
 		if (i == 0 && g_file_load_contents(file, NULL, &content, &length, NULL, &error)) {
 			g_key_file_set_uint64(state, "demo", "size", length);
 			if (length < 100 && g_utf8_validate(content, length, NULL))
@@ -447,10 +487,12 @@ on_saved(
 	(void)user_data;
 	if (file == NULL)
 		note("saved", "dismissed");
-	else if (g_file_replace_contents(file, content, sizeof content - 1, NULL, FALSE, 0, NULL, NULL, &error))
+	else if (g_file_replace_contents(file, content, sizeof content - 1, NULL, FALSE, 0, NULL, NULL, &error)) {
+		remember_file(file);
 		note("saved", "yes");
-	else
+	} else {
 		note("saved", error->message);
+	}
 	g_clear_error(&error);
 	g_clear_object(&file);
 }
@@ -1473,6 +1515,7 @@ on_activate(
 	gint i;
 
 	(void)user_data;
+	note_last_file();
 	g_menu_append(menu, "Ask", "app.dialog");
 	g_menu_append(menu, _("Quit"), "app.quit");
 	g_menu_append(menu, "Form", "app.form");

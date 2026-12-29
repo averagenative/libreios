@@ -1320,7 +1320,7 @@
  _gtk_get_datadir (void)
 --- a/gtk/gtkprivate.h
 +++ b/gtk/gtkprivate.h
-@@ -163,5 +163,16 @@
+@@ -163,5 +163,17 @@
  
  #endif /* G_OS_WIN32 */
  
@@ -1330,6 +1330,7 @@
 +GtkTextDirection gtk_ios_get_locale_direction (void);
 +void gtk_ios_show_uri (const char *uri, GTask *task);
 +void gtk_ios_add_style (GdkDisplay *display);
++void gtk_ios_open_kept_files (void);
 +void gtk_ios_show_edit_menu (GtkWidget *widget, GMenuModel *model);
 +void gtk_ios_hide_edit_menu (GtkWidget *widget);
 +gboolean gtk_ios_edit_menu_is_open (GtkWidget *widget);
@@ -1352,12 +1353,13 @@
  
    settings->display = display;
  
-@@ -1268,6 +1273,9 @@
+@@ -1268,6 +1273,10 @@
    settings_update_cursor_theme (settings);
    settings_update_font_options (settings);
    settings_update_font_values (settings);
 +#ifdef GDK_WINDOWING_IOS
 +  gtk_ios_add_style (display);
++  gtk_ios_open_kept_files ();
 +#endif
  
    return settings;

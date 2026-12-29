@@ -105,6 +105,8 @@ web:
   Editor needed two lines in its build files, and its libraries in
   `subprojects/`. What the project installs in `share/`, its settings for
   example, goes into the app.
+- A GTK program can open the files that somebody picked again after a new start,
+  by their path. GTK keeps the access to the last 100.
 - To ask for the camera or the microphone, link `libreios` (pkg-config), see
   `<libreios.h>`, and say what for in `app.camera` or `app.microphone`, one
   sentence. The functions are those of LibreDroid's `libredroid.h`.

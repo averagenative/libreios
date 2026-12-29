@@ -43,3 +43,7 @@ wait 3
 touch Open
 expect state.folder = demo.txt;
 screenshot folder
+# iOS closes such a file to a new start of the app, unless GTK kept it
+launch
+expect state.window = shown
+expect state.last-file = readable

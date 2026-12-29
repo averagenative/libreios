@@ -21,6 +21,7 @@ static const NSTimeInterval kPatience = 5;
 @property (nonatomic, strong) NSString *step;
 @property (nonatomic, strong) NSString *problem;
 @property (nonatomic, strong) XCUIApplication *app;
+@property (nonatomic, strong) NSString *identifier;
 @property (nonatomic, strong) NSString *container;
 @property (nonatomic, strong) NSString *stateFile;
 @property (nonatomic) BOOL running;
@@ -326,8 +327,9 @@ compare(
 	if ([verb isEqualToString:@"app"]) {
 		self.running = NO;
 		self.app = [[XCUIApplication alloc] initWithBundleIdentifier:rest];
+		self.identifier = rest;
 		self.container = setting([@"UI_DATA_" stringByAppendingString:rest]);
-		XCTAssert(self.container.length > 0 || [rest isEqualToString:@"com.apple.springboard"], @"the app is not installed");
+		XCTAssert(self.container.length > 0 || [rest hasPrefix:@"com.apple."], @"the app is not installed");
 	} else if ([verb isEqualToString:@"state-file"]) {
 		self.stateFile = rest;
 	} else if ([verb isEqualToString:@"launch"]) {
@@ -362,6 +364,42 @@ compare(
 		/* slow, and still at the end: nothing goes on by itself */
 		[[self point:words at:0] pressForDuration:0.05 thenDragToCoordinate:[self point:words at:2]
 			withVelocity:200 thenHoldForDuration:0.3];
+	} else if ([verb isEqualToString:@"lift"]) {
+		/* rests until iOS lifts what is there, and carries it */
+		[[self point:words at:0] pressForDuration:1.2 thenDragToCoordinate:[self point:words at:2]
+			withVelocity:200 thenHoldForDuration:0.8];
+	} else if ([verb isEqualToString:@"beside"]) {
+		/* beside ICON: Split View of an iPad, with this app at the left */
+		XCUIApplication *system = [[XCUIApplication alloc] initWithBundleIdentifier:@"com.apple.springboard"];
+		XCUIElement *dots = system.buttons[[@"top-affordance:" stringByAppendingString:self.identifier]];
+		XCUIElement *full = system.buttons[@"top-affordance-full-screen-button"];
+
+		for (int i = 0; i < 2; i++) {
+			XCTAssert([dots waitForExistenceWithTimeout:kPatience], @"no iPad, or the app is not in front");
+			pause_for(1);
+			[dots tap];
+			XCTAssert([full waitForExistenceWithTimeout:kPatience], @"the menu of the window did not open");
+			pause_for(1);
+			if (full.selected)
+				break;
+			/* a split of an earlier test */
+			[full tap];
+			pause_for(2);
+		}
+		[system.buttons[@"top-affordance-split-view-button"] tap];
+		pause_for(2);
+		[system.icons[rest].firstMatch tap];
+		pause_for(2);
+	} else if ([verb isEqualToString:@"lift-to"]) {
+		/* lift-to APP X Y X2 Y2: into another app beside this one */
+		NSArray<NSString *> *points = [words subarrayWithRange:NSMakeRange(1, words.count - 1)];
+		XCUIApplication *own = self.app;
+		XCUICoordinate *from = [self point:points at:0], *to;
+
+		self.app = [[XCUIApplication alloc] initWithBundleIdentifier:words[0]];
+		to = [self point:points at:2];
+		self.app = own;
+		[from pressForDuration:1.2 thenDragToCoordinate:to withVelocity:200 thenHoldForDuration:0.8];
 	} else if ([verb isEqualToString:@"flick"]) {
 		[[self point:words at:0] pressForDuration:0 thenDragToCoordinate:[self point:words at:2]
 			withVelocity:2000 thenHoldForDuration:0];

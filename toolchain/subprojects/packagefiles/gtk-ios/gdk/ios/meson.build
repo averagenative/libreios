@@ -4,6 +4,7 @@ gdk_ios_sources = files([
   'gdkiosclipboard.c',
   'gdkiosdevice.c',
   'gdkiosdisplay.c',
+  'gdkiosdnd.c',
   'gdkiosevents.c',
   'gdkioskeymap.c',
   'gdkioskeysyms.c',
@@ -32,7 +33,7 @@ gdk_ios_public_headers = files([
 install_headers(gdk_ios_public_headers, subdir: 'gtk-4.0/gdk/ios/')
 
 gdk_ios_deps = [
-  dependency('appleframeworks', modules: ['UIKit', 'QuartzCore', 'CoreGraphics', 'Foundation', 'Metal']),
+  dependency('appleframeworks', modules: ['UIKit', 'QuartzCore', 'CoreGraphics', 'Foundation', 'Metal', 'UniformTypeIdentifiers']),
 ]
 
 libgdk_ios = static_library('gdk-ios',

@@ -418,3 +418,23 @@ All in the simulator; the phone is still to do.
   program gets an error instead.
 - `record-refused.steps` checks the refusal. Allowing it is for a phone: the
   simulator would listen to the Mac.
+
+## Results: drag and drop
+
+- On a desktop GTK begins a drag when the pointer has moved far enough. iOS
+  decides itself: it waits for a finger that rests, asks what is there, and moves
+  the picture. So iOS asks the `GtkDragSource` under the finger ("prepare"), and
+  a quick move stays a scroll. `gdk_drag_begin()` at another time gives a drag
+  that is cancelled at once, because labels, text and notebooks do not expect
+  to get none.
+- All drops come from iOS, also those that began in the same program. Those get
+  the program's own values; other apps get text, HTML, a PNG or files.
+- From another app come files (copied, as from the clipboard), pictures, HTML,
+  text and links. A link is a file with a web address, as on the desktop.
+- The items that iOS shows while the finger moves have only types. They must be
+  taken again at the drop, or they never load.
+- Checked with a second app beside the demo on an iPad: a file, text, a link and
+  a picture in, text out, and a file into Files.
+- Not done: dragging selected text, as a hold opens the menu there; tabs of a
+  notebook into another window; the drag icon that a program makes out of
+  widgets (iOS shows the paintable of the source, or the widget itself).

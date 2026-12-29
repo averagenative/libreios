@@ -27,18 +27,22 @@
 #include "gtkadjustment.h"
 #include "gtknative.h"
 #include "gtkscrollable.h"
+#include "gtksnapshot.h"
 #include "gtktextview.h"
 #include "gtkviewport.h"
 #include "gtkwindow.h"
 
 #include "gtkactionmuxerprivate.h"
 #include "gtkcssprovider.h"
+#include "gtkdragsourceprivate.h"
 #include "gtkeditable.h"
 #include "gtkstyleprovider.h"
 #include "gtktext.h"
+#include "gtkwidgetpaintable.h"
 #include "gtkwidgetprivate.h"
 #include "deprecated/gtkstylecontext.h"
 
+#include "gdk/ios/gdkiosdnd-private.h"
 #include "gdk/ios/gdkiosroot-private.h"
 #include "gdk/ios/gdkiostextinput-private.h"
 
@@ -334,6 +338,88 @@ gtk_ios_show_uri (const char *uri,
   }];
 }
 
+static GdkTexture *
+get_picture (GtkWidget    *widget,
+             GdkPaintable *paintable,
+             int           width,
+             int           height)
+{
+  GtkNative *native = gtk_widget_get_native (widget);
+  double scale = gdk_surface_get_scale (gtk_native_get_surface (native));
+  GtkSnapshot *snapshot = gtk_snapshot_new ();
+  GskRenderNode *node;
+  GdkTexture *texture;
+
+  gtk_snapshot_scale (snapshot, scale, scale);
+  gdk_paintable_snapshot (paintable, snapshot, width, height);
+  node = gtk_snapshot_free_to_node (snapshot);
+  if (node == NULL)
+    return NULL;
+  texture = gsk_renderer_render_texture (gtk_native_get_renderer (native), node,
+                                         &GRAPHENE_RECT_INIT (0, 0, ceil (width * scale), ceil (height * scale)));
+  gsk_render_node_unref (node);
+
+  return texture;
+}
+
+/* The innermost drag source at a place, as a long touch means it */
+static gboolean
+gtk_ios_lift (GdkSurface       *surface,
+              double            x,
+              double            y,
+              GdkTexture      **picture,
+              graphene_rect_t  *area)
+{
+  GtkNative *native = gtk_native_get_for_surface (surface);
+  double dx, dy;
+
+  if (native == NULL)
+    return FALSE;
+  gtk_native_get_surface_transform (native, &dx, &dy);
+
+  for (GtkWidget *widget = gtk_widget_pick (GTK_WIDGET (native), x - dx, y - dy, GTK_PICK_DEFAULT);
+       widget != NULL;
+       widget = gtk_widget_get_parent (widget))
+    {
+      GListModel *controllers = gtk_widget_observe_controllers (widget);
+      guint n = g_list_model_get_n_items (controllers);
+
+      for (guint i = 0; i < n; i++)
+        {
+          GtkEventController *controller = g_list_model_get_item (controllers, i);
+          graphene_point_t point;
+          GdkPaintable *paintable;
+          int width, height;
+
+          if (!GTK_IS_DRAG_SOURCE (controller) ||
+              gtk_event_controller_get_propagation_phase (controller) == GTK_PHASE_NONE ||
+              !gtk_widget_compute_point (GTK_WIDGET (native), widget, &GRAPHENE_POINT_INIT (x - dx, y - dy), &point) ||
+              !gtk_widget_compute_bounds (widget, GTK_WIDGET (native), area) ||
+              !gtk_drag_source_lift (GTK_DRAG_SOURCE (controller), point.x, point.y, &paintable))
+            {
+              g_object_unref (controller);
+              continue;
+            }
+
+          if (paintable == NULL)
+            paintable = gtk_widget_paintable_new (widget);
+          width = MAX (gdk_paintable_get_intrinsic_width (paintable), 1);
+          height = MAX (gdk_paintable_get_intrinsic_height (paintable), 1);
+          *picture = get_picture (widget, paintable, width, height);
+          graphene_rect_init (area,
+                              area->origin.x + dx + (area->size.width - width) / 2,
+                              area->origin.y + dy + (area->size.height - height) / 2, width, height);
+          g_object_unref (paintable);
+          g_object_unref (controller);
+          g_object_unref (controllers);
+          return TRUE;
+        }
+      g_object_unref (controllers);
+    }
+
+  return FALSE;
+}
+
 /* The cursor and the selection in the blue of iOS, and a handle that is seen on
  * light and dark. Below the priority of a program, which can change it. */
 void
@@ -353,6 +439,8 @@ gtk_ios_add_style (GdkDisplay *display)
   gtk_style_context_add_provider_for_display (display, GTK_STYLE_PROVIDER (provider),
                                               GTK_STYLE_PROVIDER_PRIORITY_SETTINGS);
   g_object_unref (provider);
+
+  _gdk_ios_dnd_set_lift_func (gtk_ios_lift);
 }
 
 /* the selection or the cursor of a text widget, in the widget */

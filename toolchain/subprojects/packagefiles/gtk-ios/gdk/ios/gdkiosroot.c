@@ -22,6 +22,7 @@
 #import <UIKit/UIKit.h>
 
 #include "gdkiosdisplay-private.h"
+#include "gdkiosdnd-private.h"
 #include "gdkiosroot-private.h"
 #include "gdkiosview-private.h"
 
@@ -55,6 +56,7 @@ _gdk_ios_root_attach (void)
 
   parent = window.rootViewController.view;
   root_view = [[GdkIOSView alloc] initWithFrame:parent.bounds];
+  _gdk_ios_dnd_install ((__bridge gpointer) root_view);
   root_view.translatesAutoresizingMaskIntoConstraints = NO;
   top_strip = [[UIView alloc] initWithFrame:CGRectZero];
   top_strip.translatesAutoresizingMaskIntoConstraints = NO;

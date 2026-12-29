@@ -183,10 +183,11 @@ return_data (GTask  *task,
 }
 
 /* Copies the files into the app and gives their addresses. Takes the task. */
-static void
-gdk_ios_clipboard_read_files (GTask                     *task,
-                              NSArray<NSItemProvider *> *providers)
+void
+_gdk_ios_clipboard_read_files (GTask    *task,
+                               gpointer  item_providers)
 {
+  NSArray<NSItemProvider *> *providers = (__bridge NSArray *) item_providers;
   NSMutableDictionary<NSNumber *, NSString *> *uris = [NSMutableDictionary dictionary];
   dispatch_group_t group = dispatch_group_create ();
 
@@ -243,6 +244,28 @@ gdk_ios_clipboard_read_files (GTask                     *task,
   });
 }
 
+/* GTK does not turn a photo as its metadata asks */
+static UIImage *
+upright (UIImage *image)
+{
+  UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat preferredFormat];
+
+  if (image.imageOrientation == UIImageOrientationUp)
+    return image;
+
+  format.scale = image.scale;
+  return [[[UIGraphicsImageRenderer alloc] initWithSize:image.size format:format]
+      imageWithActions:^(UIGraphicsImageRendererContext *context) {
+    [image drawInRect:CGRectMake (0, 0, image.size.width, image.size.height)];
+  }];
+}
+
+gpointer
+_gdk_ios_clipboard_png (gpointer image)
+{
+  return (__bridge_retained gpointer) UIImagePNGRepresentation (upright ((__bridge UIImage *) image));
+}
+
 static NSData *
 gdk_ios_clipboard_image_data (GdkIOSClipboard *self,
                               const char      *mime_type)
@@ -262,17 +285,7 @@ gdk_ios_clipboard_image_data (GdkIOSClipboard *self,
         return data;
     }
   else
-    {
-      /* GTK does not turn a photo as its metadata asks */
-      UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat preferredFormat];
-      UIImage *turned = image;
-
-      format.scale = image.scale;
-      image = [[[UIGraphicsImageRenderer alloc] initWithSize:image.size format:format]
-          imageWithActions:^(UIGraphicsImageRendererContext *context) {
-        [turned drawInRect:CGRectMake (0, 0, turned.size.width, turned.size.height)];
-      }];
-    }
+    image = upright (image);
 
   if (g_str_equal (mime_type, "image/jpeg"))
     return UIImageJPEGRepresentation (image, 0.9);
@@ -608,7 +621,7 @@ gdk_ios_clipboard_read_async (GdkClipboard        *clipboard,
 
       if (files.count > 0)
         {
-          gdk_ios_clipboard_read_files (task, files);
+          _gdk_ios_clipboard_read_files (task, (__bridge gpointer) files);
           return;
         }
 

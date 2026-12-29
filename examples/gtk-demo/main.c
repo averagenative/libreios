@@ -816,6 +816,146 @@ on_record(
 }
 #endif
 
+/* What a program offers to be dragged: "Text" or "File" */
+static GdkContentProvider *
+on_drag(
+	GtkDragSource	*source,
+	double		 x,
+	double		 y,
+	gpointer	 name
+)
+{
+	GdkContentProvider *content;
+	gchar *path;
+	GFile *file;
+
+	(void)source;
+	(void)x;
+	(void)y;
+	note("drag", "began");
+	if (g_str_equal(name, "Text"))
+		return gdk_content_provider_new_typed(G_TYPE_STRING, "dragged text");
+	path = g_build_filename(g_get_user_data_dir(), "dragged.txt", NULL);
+	g_file_set_contents(path, "a dragged file", -1, NULL);
+	file = g_file_new_for_path(path);
+	content = gdk_content_provider_new_typed(G_TYPE_FILE, file);
+	g_object_unref(file);
+	g_free(path);
+	return content;
+}
+
+static void
+on_drag_end(
+	GtkDragSource	*source,
+	GdkDrag		*drag,
+	gboolean	 moved,
+	gpointer	 data
+)
+{
+	(void)source;
+	(void)drag;
+	(void)moved;
+	(void)data;
+	note("drag", "ended");
+}
+
+static gboolean
+on_drag_cancel(
+	GtkDragSource		*source,
+	GdkDrag			*drag,
+	GdkDragCancelReason	 reason,
+	gpointer		 data
+)
+{
+	(void)source;
+	(void)drag;
+	(void)data;
+	note("drag-cancelled", reason == GDK_DRAG_CANCEL_NO_TARGET ? "no target" : "other");
+	return FALSE;
+}
+
+static gboolean
+on_drop(
+	GtkDropTarget	*target,
+	const GValue	*value,
+	double		 x,
+	double		 y,
+	gpointer	 label
+)
+{
+	gchar *text;
+
+	(void)target;
+	(void)x;
+	(void)y;
+	if (G_VALUE_HOLDS_STRING(value)) {
+		text = g_value_dup_string(value);
+	} else if (G_VALUE_HOLDS(value, GDK_TYPE_TEXTURE)) {
+		GdkTexture *texture = g_value_get_object(value);
+
+		text = g_strdup_printf("picture %d x %d", gdk_texture_get_width(texture),
+			gdk_texture_get_height(texture));
+	} else {
+		GSList *files = gdk_file_list_get_files(g_value_get_boxed(value));
+		gchar *contents = NULL, *name = g_file_get_basename(files->data);
+
+		/* a link comes as a file too */
+		if (g_file_is_native(files->data))
+			g_file_load_contents(files->data, NULL, &contents, NULL, NULL, NULL);
+		text = !g_file_is_native(files->data) ? g_file_get_uri(files->data) :
+			g_strdup_printf("%s: %.40s", name, contents != NULL ? contents : "not readable");
+		g_free(contents);
+		g_free(name);
+		g_slist_free(files);
+	}
+	gtk_label_set_text(GTK_LABEL(label), text);
+	note("dropped", text);
+	g_free(text);
+	return TRUE;
+}
+
+/* Text and a file to drag, here or into another app, and a place for both */
+static void
+on_drag_page(
+	GSimpleAction	*action,
+	GVariant	*parameter,
+	gpointer	 app
+)
+{
+	static const gchar *const names[] = { "Text", "File" };
+	GType types[] = { GDK_TYPE_FILE_LIST, GDK_TYPE_TEXTURE, G_TYPE_STRING };
+	GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 24);
+	GtkWidget *place = gtk_label_new("Drop here");
+	GtkDropTarget *target = gtk_drop_target_new(G_TYPE_INVALID, GDK_ACTION_COPY);
+	guint i;
+
+	(void)action;
+	(void)parameter;
+	for (i = 0; i < G_N_ELEMENTS(names); i++) {
+		GtkWidget *label = gtk_label_new(names[i]);
+		GtkDragSource *source = gtk_drag_source_new();
+
+		gtk_widget_add_css_class(label, "card");
+		gtk_widget_add_css_class(label, "title-1");
+		gtk_widget_set_size_request(label, 200, 80);
+		gtk_widget_set_halign(label, GTK_ALIGN_CENTER);
+		g_signal_connect(source, "prepare", G_CALLBACK(on_drag), (gpointer)names[i]);
+		g_signal_connect(source, "drag-end", G_CALLBACK(on_drag_end), NULL);
+		g_signal_connect(source, "drag-cancel", G_CALLBACK(on_drag_cancel), NULL);
+		gtk_widget_add_controller(label, GTK_EVENT_CONTROLLER(source));
+		gtk_box_append(GTK_BOX(box), label);
+	}
+	gtk_widget_add_css_class(place, "frame");
+	gtk_widget_set_vexpand(place, TRUE);
+	gtk_label_set_wrap(GTK_LABEL(place), TRUE);
+	gtk_drop_target_set_gtypes(target, types, G_N_ELEMENTS(types));
+	g_signal_connect(target, "drop", G_CALLBACK(on_drop), place);
+	gtk_widget_add_controller(place, GTK_EVENT_CONTROLLER(target));
+	gtk_box_append(GTK_BOX(box), place);
+	gtk_window_set_child(gtk_application_get_active_window(app), box);
+	note("page", "drag");
+}
+
 static void
 on_shortcut(
 	GSimpleAction	*action,
@@ -908,6 +1048,7 @@ on_activate(
 #ifdef HAVE_RECORD
 	g_menu_append(menu, "Record", "app.record");
 #endif
+	g_menu_append(menu, "Drag and drop", "app.drag");
 	gtk_menu_button_set_icon_name(GTK_MENU_BUTTON(menu_button), "open-menu-symbolic");
 	/* VoiceOver reads it, as there is no text */
 	gtk_widget_set_tooltip_text(menu_button, "Menu");
@@ -1000,6 +1141,7 @@ main(
 #ifdef HAVE_RECORD
 		{ "record", on_record, NULL, NULL, NULL, { 0 } },
 #endif
+		{ "drag", on_drag_page, NULL, NULL, NULL, { 0 } },
 		{ "shortcut", on_shortcut, NULL, NULL, NULL, { 0 } },
 		{ "form", on_form, NULL, NULL, NULL, { 0 } },
 		{ "quit", on_quit, NULL, NULL, NULL, { 0 } }

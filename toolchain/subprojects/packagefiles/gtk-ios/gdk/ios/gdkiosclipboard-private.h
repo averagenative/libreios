@@ -28,4 +28,11 @@ G_BEGIN_DECLS
 
 GdkClipboard *_gdk_ios_clipboard_new (GdkDisplay *display);
 
+/* Copies files into the app, for a drop too: PROVIDERS is an NSArray of
+ * NSItemProvider. The task, which it takes, returns a stream of addresses. */
+void     _gdk_ios_clipboard_read_files (GTask    *task,
+                                        gpointer  providers);
+/* a UIImage, turned as it is seen, as an NSData that the caller releases */
+gpointer _gdk_ios_clipboard_png        (gpointer  image);
+
 G_END_DECLS

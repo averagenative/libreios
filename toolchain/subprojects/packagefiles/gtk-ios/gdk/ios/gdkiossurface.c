@@ -35,6 +35,7 @@
 #include "gdkframeclockprivate.h"
 
 #include "gdkiosdisplay-private.h"
+#include "gdkiosdnd-private.h"
 #include "gdkiosevents-private.h"
 #include "gdkiosroot-private.h"
 #include "gdkiossurface-private.h"
@@ -474,6 +475,7 @@ gdk_ios_surface_class_init (GdkIOSSurfaceClass *klass)
   object_class->constructed = gdk_ios_surface_constructed;
   object_class->finalize = gdk_ios_surface_finalize;
 
+  surface_class->drag_begin = _gdk_ios_dnd_drag_begin;
   surface_class->hide = gdk_ios_surface_hide;
   surface_class->get_geometry = gdk_ios_surface_get_geometry;
   surface_class->get_root_coords = gdk_ios_surface_get_root_coords;

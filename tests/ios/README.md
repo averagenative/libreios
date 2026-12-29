@@ -42,6 +42,9 @@ Coordinates are points from the upper left corner of the window.
 | `key command shift a` | a key of a hardware keyboard; also `left`, `tab`, `return`, `escape` and others |
 | `click X Y`, `right-click X Y`, `scroll X Y DX DY` | a mouse or trackpad, on an iPad only |
 | `screenshot NAME`, `tree NAME` | the screen, and the accessibility tree |
+| `lift X Y X2 Y2` | drags what iOS lifts after a hold, for drag and drop |
+| `beside ICON` | opens the app with that icon at the right of this one, on an iPad with iPadOS 18 |
+| `lift-to APP X Y X2 Y2` | `lift` from this app into another beside it; places on the screen |
 | `value NAME = TEXT` | what VoiceOver reads after the name of a control |
 | `see LABEL`, `touch LABEL` | waits for it in the accessibility tree, and touches it |
 | `menu LABEL` | chooses from the menu over a text |
@@ -69,6 +72,14 @@ once and not twice, `wait 1` before `expect state.clicks = 1`.
 - `gtk/`: for `examples/gtk-demo`, with places for an iPhone 16 Pro;
   `files.steps` needs an empty "On My iPhone"
 - `broken/`: must fail; `make ui-test` checks that it does
+
+## Two apps
+
+`gtk/drag-apps.steps` drags between the demo and `gtk/other-app`, on an iPad
+simulator with iPadOS 18: `tests/ios/gtk/other-app/install <udid>` first.
+
+A file from the Files app cannot be dropped in a simulator, on any app: iOS says
+that it may not be opened, and the app waits or crashes in Apple's code.
 
 ## A Japanese keyboard
 

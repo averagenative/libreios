@@ -1,0 +1,25 @@
+# examples/gtk-demo on an iPhone 16 Pro: drag and drop inside of the program
+app org.libreios.gtkdemo
+state-file Library/Application Support/data/share/state.ini
+launch
+expect state.window = shown
+wait 1
+touch Menu
+wait 1
+touch Drag and drop
+expect state.page = drag
+wait 1
+# a quick move is no drag
+drag 200 150 200 600
+expect state.dropped = (not in the state file)
+lift 200 150 200 600
+expect state.dropped = dragged text
+expect state.drag = ended
+wait 1
+lift 200 255 200 600
+expect state.dropped = dragged.txt: a dragged file
+# where nobody takes it
+wait 1
+lift 200 150 200 255
+expect state.drag-cancelled = no target
+expect state.dropped = dragged.txt: a dragged file

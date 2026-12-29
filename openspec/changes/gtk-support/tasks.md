@@ -81,7 +81,7 @@ version. "Sim" is the simulator; "phone" is a real iPhone.
 - [ ] 10.1 Write the `GtkMediaStream` on AVFoundation; check that a `GtkVideo` in the demo plays, stops, seeks and has sound
 - [ ] 10.2 Sound beside other apps, the silent switch and a phone call; check on the phone
 - [ ] 10.3 Recording from the microphone, after asking; check allow and refuse on the phone
-- [ ] 10.4 Drag and drop inside an app and between apps (from gtk!10910, with credit); check text and a file with the Files app on an iPad sim
+- [x] 10.4 Drag and drop inside an app and between apps (from gtk!10910, with credit); check text and a file with another app on an iPad sim, and a file into the Files app (out of Files fails for every app in a simulator: check on the phone)
 
 ## 11. iPad windows, printing, push
 

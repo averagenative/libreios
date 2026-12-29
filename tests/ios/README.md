@@ -6,6 +6,8 @@ project.
 
 ```sh
 make ui-test SIMULATOR=<udid>                                 # everything here
+make ui-test-gtk SIMULATOR=<udid>                             # GTK, on an iPhone
+make ui-test-ipad SIMULATOR=<udid>                            # GTK, on an iPad
 tests/ios/run -s <udid> tests/ios/touch.steps my.steps        # only these files
 ```
 
@@ -51,6 +53,7 @@ Coordinates are points from the upper left corner of the window.
 | `menu LABEL` | chooses from the menu over a text |
 | `answer LABEL` | touches a button in a question of iOS, for a permission |
 | `expect VALUE = VALUE` | also `!=`, `<`, `>`; tries for 5 seconds |
+| `from-ios 26 STEP`, `before-ios 26 STEP` | a step for these versions only, as the dialogs of iOS differ |
 | `wait SECONDS` | only to check that something does *not* happen |
 
 `expect` knows `window.width`, `window.height`, `keyboard.shown` (0 or 1),
@@ -120,6 +123,8 @@ The other tests need `$en` in both places, and a restart.
   the simulator, and puts it and dark mode back at the end.
 - If dark mode never arrives, look at the Settings app: once the simulator
   itself stayed light until it was restarted.
+- The simulator of iOS 16.4 on macOS 26 has no hardware keyboard, no film and
+  no texture swizzle, so an app can end when it shows a picture.
 - Only for the simulator: the runner reads the app's files from the Mac.
 
 ## A packed app

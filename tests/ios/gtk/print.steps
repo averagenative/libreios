@@ -9,14 +9,16 @@ touch Menu
 wait 1
 touch Print pages
 see Page 2 of 2
-touch Cancel
+before-ios 26 touch Cancel
+from-ios 26 touch Close
 expect state.print = cancelled
 wait 1
 touch Menu
 wait 1
 touch Print a PDF
 see Page 1 of 1
-touch Cancel
+before-ios 26 touch Cancel
+from-ios 26 touch Close
 expect state.print-stream = cancelled
 wait 1
 touch Menu

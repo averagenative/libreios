@@ -324,7 +324,16 @@ compare(
 	}
 	XCTAssert(self.app != nil || [verb isEqualToString:@"app"], @"the first step must be: app ID");
 
-	if ([verb isEqualToString:@"app"]) {
+	if ([verb isEqualToString:@"from-ios"] || [verb isEqualToString:@"before-ios"]) {
+		/* the dialogs of iOS differ: NUMBER STEP */
+		NSInteger ios = NSProcessInfo.processInfo.operatingSystemVersion.majorVersion;
+		BOOL from = [verb isEqualToString:@"from-ios"];
+
+		XCTAssert(words.count >= 2 && words[0].integerValue > 0, @"it needs a version and a step");
+		if ((ios >= words[0].integerValue) == from)
+			[self run:words[1] rest:[[words subarrayWithRange:NSMakeRange(2, words.count - 2)]
+				componentsJoinedByString:@" "]];
+	} else if ([verb isEqualToString:@"app"]) {
 		self.running = NO;
 		self.app = [[XCUIApplication alloc] initWithBundleIdentifier:rest];
 		self.identifier = rest;

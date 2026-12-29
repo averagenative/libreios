@@ -22,6 +22,8 @@ wait 1
 tap 353 223
 see Cancel
 wait 4
+from-ios 26 touch Browse
+from-ios 26 wait 3
 tap 71 235
 wait 1
 screenshot open
@@ -34,7 +36,10 @@ tap 378 85
 wait 1
 tap 353 310
 see Open
+# iOS 26 starts with the recent ones, which are no folders
+from-ios 26 wait 1
+from-ios 26 touch Browse
 wait 3
-tap 368 100
+touch Open
 expect state.folder = demo.txt;
 screenshot folder

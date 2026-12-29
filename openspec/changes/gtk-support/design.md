@@ -530,3 +530,18 @@ come from the profile, but no app was signed for distribution yet.
 
 The GTK demo, just started in the simulator, had no open port and wrote only in
 its own storage.
+
+## Results: other versions of iOS
+
+The tests are written for iOS 18.3 on an iPhone 16 Pro. Of the 21 for a phone:
+
+- iOS 26.5, iPhone 17 Pro: 20 pass, some only when repeated on a Mac with less
+  to do. `files.steps` saves and opens; choosing a folder is not confirmed.
+  Dark mode did not arrive in two new simulators, not in the Settings app
+  either, until they were restarted.
+- iOS 16.4, iPhone 14 Pro: 13 pass. In `keys`, `names` and `video` the
+  simulator is at fault: an app of UIKit alone gets no key of a hardware
+  keyboard and no film either. `clipboard` ends the app, as the graphics driver
+  of this simulator has no texture swizzle, which GTK uses for some pictures.
+  `life`, `files`, `photos` and `print` stopped at places of the screen or at
+  dialogs of iOS that differ. Not tried: a phone with iOS 16.

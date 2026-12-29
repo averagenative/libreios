@@ -8,7 +8,8 @@ expect state.window = shown
 tap 378 85
 wait 1
 tap 353 281
-see Add
+before-ios 26 see Add
+from-ios 26 see Done
 wait 3
 tap 40 100
 expect state.files = dismissed
@@ -17,7 +18,8 @@ wait 1
 tap 378 85
 wait 1
 tap 353 281
-see Add
+before-ios 26 see Add
+from-ios 26 see Done
 wait 3
 tap 200 410
 tap 335 410
@@ -30,7 +32,8 @@ wait 1
 tap 378 85
 wait 1
 tap 353 281
-see Add
+before-ios 26 see Add
+from-ios 26 see Done
 wait 3
 flick 200 82 200 800
 expect state.files = dismissed

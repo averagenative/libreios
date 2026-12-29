@@ -41,13 +41,13 @@ version. "Sim" is the simulator; "phone" is a real iPhone.
 
 - [x] 5.1 Implement `UITextInput` over GTK's surrounding text; check corrections and typing in the middle of a text
 - [ ] 5.2 Composed text; check with the Japanese and Chinese keyboards, and dictation on the phone
-- [ ] 5.3 Purposes and hints, with no learning of passwords; check each purpose with a picture
+- [x] 5.3 Purposes and hints, with no learning of passwords; check each purpose with a picture
 - [x] 5.4 Text handles and the edit menu by touch; check select, copy, cut and paste
 
 ## 6. Life on a phone
 
 - [ ] 6.1 Background: stop drawing, set `suspended`, give the program time to save; check on the phone, also with a locked screen
-- [ ] 6.2 End and failed start; check `g_application_quit()` and a `main()` that returns 1
+- [x] 6.2 End and failed start; check `g_application_quit()` and a `main()` that returns 1
 - [x] 6.3 Dark mode, reduced motion and language direction; check each change while the demo runs
 - [x] 6.4 Lock the direction in `libreios.yaml`; check with a case in `make test` and in the sim
 

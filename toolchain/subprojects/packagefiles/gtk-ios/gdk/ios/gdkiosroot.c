@@ -327,14 +327,11 @@ _gdk_ios_root_attach (void)
   roots = [NSMutableArray new];
   active = add_root ();
   attach (active, window);
-  if (has_several ())
-    {
-      start_time = CACurrentMediaTime ();
-      watch_scenes ();
-      /* those that were there before */
-      for (UIScene *scene in UIApplication.sharedApplication.connectedScenes)
-        after (0.3, ^{ scene_connected (scene); });
-    }
+  start_time = CACurrentMediaTime ();
+  watch_scenes ();
+  /* those that were there before */
+  for (UIScene *scene in UIApplication.sharedApplication.connectedScenes)
+    after (0.3, ^{ scene_connected (scene); });
 
   return TRUE;
 }
@@ -366,6 +363,13 @@ find_root (GdkSurface *surface)
 void
 _gdk_ios_root_claim (GdkSurface *surface)
 {
+  static gboolean told = FALSE;
+
+  /* for the app around the program, which shows a failed start */
+  if (!told)
+    [NSNotificationCenter.defaultCenter postNotificationName:@"GdkIOSFirstWindow" object:nil];
+  told = TRUE;
+
   if (surface->transient_for != NULL || find_root (surface).owner == surface)
     return;
 

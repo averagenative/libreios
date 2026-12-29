@@ -26,8 +26,8 @@
 @property (nonatomic, strong) UIWindow *window;
 @end
 
-/* A window of an iPad, for an app with app.windows: several. The backend of GTK
- * looks for the UIWindow that is made here. */
+/* A window of iOS: one, or on an iPad more with app.windows: several. The
+ * backend of GTK looks for the UIWindow that is made here. */
 @interface SceneDelegate : UIResponder <UIWindowSceneDelegate>
 @property (nonatomic, strong) UIWindow *window;
 @end
@@ -46,16 +46,6 @@
 	label.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
 	label.text = text;
 	[self.window.rootViewController.view addSubview:label];
-}
-
-- (BOOL)programHasWindow
-{
-	for (UIScene *scene in UIApplication.sharedApplication.connectedScenes)
-		if ([scene isKindOfClass:UIWindowScene.class])
-			for (UIWindow *window in ((UIWindowScene *)scene).windows)
-				if (window != self.window && !window.hidden && window.windowLevel == UIWindowLevelNormal)
-					return YES;
-	return NO;
 }
 
 /* libreios_tls_init(), for a program that is linked with it */
@@ -84,7 +74,7 @@
 	void *library;
 	LiMainFunc function;
 	char *argv[2] = { NULL, NULL };
-	BOOL seen;
+	__block BOOL seen = NO;
 	int status;
 
 	li_program_set_directories();
@@ -99,10 +89,12 @@
 		return;
 	}
 	li_notify_set_library(library);
+	/* the backend of GTK says it */
+	[NSNotificationCenter.defaultCenter addObserverForName:@"GdkIOSFirstWindow" object:nil queue:nil
+		usingBlock:^(NSNotification *note) { seen = YES; }];
 	[self startTLS:library];
 	argv[0] = strdup(name.UTF8String);
 	status = function(1, argv);
-	seen = [self programHasWindow];
 	NSLog(@"libreios: main() returned %d", status);
 	if (seen)
 		exit(status);
@@ -147,17 +139,7 @@
 
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)options
 {
-	NSDictionary *settings = [NSDictionary dictionaryWithContentsOfURL:
-		[NSBundle.mainBundle URLForResource:@"libreios" withExtension:@"plist"]];
-
 	li_notify_install();
-	if ([NSBundle.mainBundle objectForInfoDictionaryKey:@"UIApplicationSceneManifest"] != nil)
-		return YES;
-	self.window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
-	self.window.rootViewController = [UIViewController new];
-	self.window.rootViewController.view.backgroundColor = li_color_from_hex(settings[@"background"]);
-	[self.window makeKeyAndVisible];
-	[self startProgram:settings[@"program"]];
 	return YES;
 }
 

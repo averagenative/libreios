@@ -1,0 +1,60 @@
+# tests/ios/gtk/test-app: the keyboard for each purpose of an entry; look at the
+# pictures
+app org.libreios.gtktest
+state-file Library/Application Support/data/share/state.ini
+launch
+expect state.window = shown
+wait 2
+touch free-form
+expect keyboard.shown = 1
+wait 1.5
+screenshot free-form
+touch alpha
+expect keyboard.shown = 1
+wait 1.5
+screenshot alpha
+touch digits
+expect keyboard.shown = 1
+wait 1.5
+screenshot digits
+touch number
+expect keyboard.shown = 1
+wait 1.5
+screenshot number
+touch phone
+expect keyboard.shown = 1
+wait 1.5
+screenshot phone
+touch url
+expect keyboard.shown = 1
+wait 1.5
+screenshot url
+touch email
+expect keyboard.shown = 1
+wait 1.5
+screenshot email
+touch name
+expect keyboard.shown = 1
+wait 1.5
+screenshot name
+touch password
+expect keyboard.shown = 1
+wait 1.5
+screenshot password
+touch pin
+expect keyboard.shown = 1
+wait 1.5
+screenshot pin
+touch terminal
+expect keyboard.shown = 1
+wait 1.5
+screenshot terminal
+# iOS shows no picture of a secret keyboard, but it types
+touch password
+wait 1
+keys abc
+expect state.text = abc
+touch pin
+wait 1
+keys 12
+expect state.text = 12

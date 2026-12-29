@@ -29,6 +29,7 @@ Coordinates are points from the upper left corner of the window.
 | `app ID` | the app to test; must come first. `com.apple.springboard` is iOS itself |
 | `state-file PATH` | in the app's data container; default `Library/Application Support/data/ui-state` |
 | `env NAME=VALUE` | a variable of the program, from the next `launch` on |
+| `touch-to-end LABEL` | touches it, and the program ends by itself |
 | `launch`, `launch de`, `end` | in the language of the phone, or another; `launch` removes an old state file, and ends an app that runs |
 | `background`, `return` | home button, and back to the app |
 | `tap X Y`, `double-tap X Y`, `long-press X Y SECONDS` | |
@@ -85,6 +86,8 @@ that it may not be opened, and the app waits or crashes in Apple's code.
 on an 11 inch iPad with iPadOS 18. Run them before `gtk/pointer.steps`: after a click of a mouse iPadOS
 keeps its keyboard small until the next `run`. Install the demo anew for them, as
 iPadOS brings back the windows of the last time.
+
+`gtk/ends.steps` and `gtk/purposes.steps` need `gtk/test-app`.
 
 `gtk/push UDID` sends messages to `examples/push-demo`, in front and after its
 end. A message with only `content-available` needs a phone: the simulator of iOS

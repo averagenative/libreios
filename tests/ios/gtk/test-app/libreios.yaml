@@ -1,0 +1,9 @@
+# What examples/gtk-demo does not show. TEST in the environment chooses.
+app:
+  name: GTK test
+  id: org.libreios.gtktest
+  version: 0.1.0
+kind: gtk
+build:
+  system: meson
+  target: gtk-test

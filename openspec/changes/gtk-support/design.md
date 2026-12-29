@@ -457,8 +457,9 @@ All in the simulator; the phone is still to do.
 
 ## Results: windows of an iPad
 
-- `app.windows: several` puts a scene manifest into the app. Without it, and on
-  every phone, all is as before: one window, and toplevels over each other.
+- Every GTK app has a scene manifest, and its window comes from a scene delegate;
+  `app.windows: several` allows more than one. Without it, and on every phone,
+  there is one window, and toplevels lie over each other.
 - For GDK each iPad window is a monitor. They lie side by side in one space, far
   apart, so a place alone says which window it is in. Menus, dialogs, touches
   and drags needed no code for several windows.
@@ -484,3 +485,9 @@ All in the simulator; the phone is still to do.
   without the message. Both need an App ID with push and a key of Apple.
 - An app without `app.push` loses the right to push even if its profile has it;
   one with `app.push` is not signed when the profile lacks it.
+
+## Results: the end of a program
+
+- The backend tells the app around it when the first window is shown. `main()`
+  that returns before that leaves its status on the screen; after that, the app
+  closes.

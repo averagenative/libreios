@@ -345,6 +345,14 @@ compare(
 		self.running = NO;
 		[self.app terminate];
 		XCTAssert([self.app waitForState:XCUIApplicationStateNotRunning timeout:kPatience], @"the app still runs");
+	} else if ([verb isEqualToString:@"touch-to-end"]) {
+		/* the program ends by itself, maybe before the touch is over */
+		XCUIElement *element = [self.app descendantsMatchingType:XCUIElementTypeAny][rest].firstMatch;
+
+		XCTAssert([element waitForExistenceWithTimeout:kPatience], @"it is not in the accessibility tree");
+		self.running = NO;
+		[[element coordinateWithNormalizedOffset:CGVectorMake(0.5, 0.5)] tap];
+		XCTAssert([self.app waitForState:XCUIApplicationStateNotRunning timeout:kPatience], @"the app still runs");
 	} else if ([verb isEqualToString:@"background"]) {
 		[device pressButton:XCUIDeviceButtonHome];
 		XCTAssert([self.app waitForState:XCUIApplicationStateRunningBackgroundSuspended timeout:kPatience] ||

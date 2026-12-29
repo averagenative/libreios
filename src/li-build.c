@@ -187,9 +187,10 @@ li_info_plist(
 	/* a mouse is a mouse, not a finger */
 	if (config->kind == LI_KIND_GTK)
 		g_string_append(text, "\t<key>UIApplicationSupportsIndirectInputEvents</key><true/>\n");
-	if (g_strcmp0(config->windows, "several") == 0)
-		g_string_append(text, "\t<key>UIApplicationSceneManifest</key><dict>"
-			"<key>UIApplicationSupportsMultipleScenes</key><true/></dict>\n");
+	if (config->kind == LI_KIND_GTK)
+		g_string_append_printf(text, "\t<key>UIApplicationSceneManifest</key><dict>"
+			"<key>UIApplicationSupportsMultipleScenes</key><%s/></dict>\n",
+			g_strcmp0(config->windows, "several") == 0 ? "true" : "false");
 	if (config->push != NULL)
 		g_string_append(text, "\t<key>UIBackgroundModes</key><array><string>remote-notification</string></array>\n");
 	/* iOS ends a program that asks for one of these without it */

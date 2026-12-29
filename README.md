@@ -167,10 +167,10 @@ links and notifications.
 
 What does not, or is not tested yet:
 
-- copying pictures and files on a real iPhone, and iPad windows
+- copying pictures and files on a real iPhone, and windows on a real iPad
 - Chinese typing, dictation
 - the pickers with iCloud Drive
-- push messages
+- push messages on a phone; in the simulator they work
 - VoiceOver by ear: the names, kinds, places and texts of the controls reach iOS,
   but nobody has listened to it yet
 - recording sound (refusing it is tested), and video beside the sound of another

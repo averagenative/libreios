@@ -164,7 +164,7 @@ test_plists(void)
 	g_free(text);
 	g_assert_null(strstr(text = li_info_plist(local, "iphoneos-arm64"), "UIApplicationSceneManifest"));
 	g_free(text);
-	g_assert_nonnull(strstr(text = li_info_plist(windows, "iphoneos-arm64"), "UIApplicationSupportsMultipleScenes"));
+	g_assert_nonnull(strstr(text = li_info_plist(windows, "iphoneos-arm64"), "MultipleScenes</key><true/>"));
 	g_free(text);
 	g_assert_nonnull(strstr(text = li_info_plist(windows, "iphoneos-arm64"), "remote-notification"));
 	g_free(text);

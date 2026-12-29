@@ -472,3 +472,15 @@ All in the simulator; the phone is still to do.
   one that is seen; another that is seen counts as a new window.
 - Changes of dark mode or text size are watched in the first window; not checked
   when the user has closed that one.
+
+## Results: push
+
+- `libreios-push` gives the program the token and the messages. The shell hears
+  them from iOS and finds the library in the program by its two functions.
+- The simulator gives a token, and `simctl push` sends a message: it arrives in
+  front, and a touched one starts the ended app and arrives there.
+- Not tried: a message through Apple to a phone, and one with only
+  `content-available`. The simulator wakes a plain UIKit app for that too, but
+  without the message. Both need an App ID with push and a key of Apple.
+- An app without `app.push` loses the right to push even if its profile has it;
+  one with `app.push` is not signed when the profile lacks it.

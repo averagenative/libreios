@@ -61,6 +61,7 @@ typedef struct {
 	GPtrArray *languages;	/* of the translations in the app, as "de" or "pt_BR" */
 	gchar *orientation;	/* nullable: "portrait" or "landscape", the only one */
 	gchar *windows;		/* nullable: "several" on an iPad */
+	gchar *push;		/* nullable: "development" or "production", messages through Apple */
 	gchar *microphone;	/* nullable: what the program records, a sentence */
 	gchar *face_id;		/* nullable: what the program uses Face ID for, a sentence */
 	gchar *identity;	/* nullable: signing, for a device */

@@ -190,6 +190,8 @@ li_info_plist(
 	if (g_strcmp0(config->windows, "several") == 0)
 		g_string_append(text, "\t<key>UIApplicationSceneManifest</key><dict>"
 			"<key>UIApplicationSupportsMultipleScenes</key><true/></dict>\n");
+	if (config->push != NULL)
+		g_string_append(text, "\t<key>UIBackgroundModes</key><array><string>remote-notification</string></array>\n");
 	/* iOS ends a program that asks for one of these without it */
 	if (config->microphone != NULL)
 		plist_string(text, "NSMicrophoneUsageDescription", config->microphone);
@@ -543,6 +545,32 @@ add_icon(
 	return ok;
 }
 
+/* An app that does not use push does not get the right to it either. */
+static gboolean
+narrow_push(
+	const LiConfig	*config,
+	const gchar	*rights,
+	GError		**error
+)
+{
+	const gchar *argv[] = { "/usr/bin/plutil", "-extract", "aps-environment", "raw", "-o", "-", rights, NULL };
+	gchar *allowed = NULL;
+	gboolean has_push = run_argv(NULL, NULL, (gchar **)argv, &allowed, NULL);
+	gboolean ok = TRUE;
+
+	if (config->push == NULL) {
+		if (has_push)
+			ok = li_run(NULL, NULL, error, "/usr/bin/plutil", "-remove", "aps-environment", rights, NULL);
+	} else if (!has_push || !g_str_equal(g_strstrip(allowed), config->push)) {
+		g_set_error(error, LI_CONFIG_ERROR, LI_CONFIG_ERROR_INVALID,
+			"app.push is %s, but the provisioning profile allows %s", config->push,
+			has_push ? allowed : "no push");
+		ok = FALSE;
+	}
+	g_free(allowed);
+	return ok;
+}
+
 /* A profile may allow every Keychain group of the team and, for some, every
  * app id; the app's signature names the one it is. */
 static gboolean
@@ -563,7 +591,8 @@ narrow_rights(
 		return FALSE;
 	id = g_strdup_printf("%s.%s", g_strstrip(team), config->id);
 	groups = g_strdup_printf("[\"%s\"]", id);
-	ok = li_run(NULL, NULL, error, "/usr/bin/plutil", "-replace", "application-identifier", "-string", id,
+	ok = narrow_push(config, rights, error) &&
+		li_run(NULL, NULL, error, "/usr/bin/plutil", "-replace", "application-identifier", "-string", id,
 			rights, NULL) &&
 		li_run(NULL, NULL, error, "/usr/bin/plutil", "-replace", "keychain-access-groups", "-json", groups,
 			rights, NULL);
@@ -628,6 +657,8 @@ write_simulator_rights(
 	plist_string(text, "application-identifier", id);
 	g_string_append_printf(text, "\t<key>keychain-access-groups</key><array><string>%s</string></array>\n", id);
 	g_free(id);
+	if (config->push != NULL)
+		plist_string(text, "aps-environment", config->push);
 	return write_file(paths->work, "simulator.plist", plist_end(text), error);
 }
 

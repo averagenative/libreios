@@ -103,6 +103,9 @@ web:
   iPad window of its own. Without it they lie over each other, as on a phone.
 - To record sound, link `libreios-record` (pkg-config), see
   `<libreios-record.h>`, and say what for in `app.microphone`, one sentence.
+- To get messages of a server, link `libreios-push` (pkg-config), see
+  `<libreios-push.h>`, and set `app.push` to `development` or `production`. The
+  App ID and the provisioning profile need push as well. `examples/push-demo`.
 - Before a program uses Face ID, say what for in `app.face_id`, one sentence.
 - iOS stops an app in the background, and its program with it.
 

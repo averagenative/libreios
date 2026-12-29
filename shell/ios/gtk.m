@@ -161,6 +161,22 @@
 	return YES;
 }
 
+- (void)application:(UIApplication *)application didRegisterForRemoteNotificationsWithDeviceToken:(NSData *)token
+{
+	li_notify_token(token, nil);
+}
+
+- (void)application:(UIApplication *)application didFailToRegisterForRemoteNotificationsWithError:(NSError *)error
+{
+	li_notify_token(nil, error);
+}
+
+- (void)application:(UIApplication *)application didReceiveRemoteNotification:(NSDictionary *)info
+	fetchCompletionHandler:(void (^)(UIBackgroundFetchResult))done
+{
+	li_notify_message(info, done);
+}
+
 @end
 
 @implementation SceneDelegate

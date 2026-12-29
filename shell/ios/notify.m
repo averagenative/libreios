@@ -18,6 +18,15 @@
 #define PATIENCE 60
 
 static gboolean (*activate)(const char *action);
+/* of libreios-push, when the program has it */
+static void (*deliver_token)(const char *token, const char *problem);
+static void (*deliver_message)(const char *message, gboolean touched);
+/* from the time before the program has its library */
+static NSMutableArray<void (^)(void)> *early;
+static BOOL has_library;
+
+/* seconds that a message in the background gives the program; iOS allows 30 */
+#define BACKGROUND_TIME 20
 
 static void
 run_action(
@@ -36,6 +45,63 @@ run_action(
 	}] forMode:NSRunLoopCommonModes];
 }
 
+static BOOL
+is_push(UNNotification *notification)
+{
+	return [notification.request.trigger isKindOfClass:UNPushNotificationTrigger.class];
+}
+
+static void
+deliver(
+	NSDictionary	*info,
+	BOOL		 touched
+)
+{
+	NSData *json;
+	NSString *text;
+
+	if (!has_library) {
+		if (early == nil)
+			early = [NSMutableArray new];
+		[early addObject:[^{ deliver(info, touched); } copy]];
+		return;
+	}
+	if (deliver_message == NULL || ![NSJSONSerialization isValidJSONObject:info])
+		return;
+	json = [NSJSONSerialization dataWithJSONObject:info options:0 error:NULL];
+	text = [[NSString alloc] initWithData:json encoding:NSUTF8StringEncoding];
+	deliver_message(text.UTF8String, touched);
+}
+
+void
+li_notify_token(
+	NSData	*token,
+	NSError	*error
+)
+{
+	const unsigned char *bytes = token.bytes;
+	NSMutableString *text = [NSMutableString new];
+	NSUInteger i;
+
+	if (deliver_token == NULL)
+		return;
+	for (i = 0; i < token.length; i++)
+		[text appendFormat:@"%02x", bytes[i]];
+	deliver_token(token != nil ? text.UTF8String : NULL, error.localizedDescription.UTF8String ?: "unknown");
+}
+
+void
+li_notify_message(
+	NSDictionary	*info,
+	void		(^done)(UIBackgroundFetchResult)
+)
+{
+	deliver(info, NO);
+	[NSRunLoop.mainRunLoop addTimer:[NSTimer timerWithTimeInterval:BACKGROUND_TIME repeats:NO block:^(NSTimer *timer) {
+		done(UIBackgroundFetchResultNewData);
+	}] forMode:NSRunLoopCommonModes];
+}
+
 @interface LiNotifyDelegate : NSObject <UNUserNotificationCenterDelegate>
 @end
 
@@ -46,6 +112,11 @@ run_action(
 	willPresentNotification:(UNNotification *)notification
 	withCompletionHandler:(void (^)(UNNotificationPresentationOptions))done
 {
+	NSDictionary *info = notification.request.content.userInfo;
+
+	/* the others come to li_notify_message() too */
+	if (is_push(notification) && ![info[@"aps"][@"content-available"] isEqual:@1])
+		deliver(info, NO);
 	done(UNNotificationPresentationOptionBanner | UNNotificationPresentationOptionList |
 		UNNotificationPresentationOptionSound);
 }
@@ -61,6 +132,8 @@ run_action(
 	if (![key isEqualToString:UNNotificationDismissActionIdentifier]) {
 		if ([key isEqualToString:UNNotificationDefaultActionIdentifier])
 			key = @"default";
+		if (is_push(response.notification))
+			deliver(response.notification.request.content.userInfo, YES);
 		run_action([actions isKindOfClass:NSDictionary.class] ? actions[key] : nil,
 			[NSDate dateWithTimeIntervalSinceNow:PATIENCE]);
 	}
@@ -82,4 +155,10 @@ void
 li_notify_set_library(void *library)
 {
 	activate = (gboolean (*)(const char *))dlsym(library, "g_ios_notification_activate");
+	deliver_token = (void (*)(const char *, const char *))dlsym(library, "libreios_push_deliver_token");
+	deliver_message = (void (*)(const char *, gboolean))dlsym(library, "libreios_push_deliver_message");
+	has_library = YES;
+	for (void (^each)(void) in early)
+		each();
+	early = nil;
 }

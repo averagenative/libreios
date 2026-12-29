@@ -86,6 +86,10 @@ on an 11 inch iPad with iPadOS 18. Run them before `gtk/pointer.steps`: after a 
 keeps its keyboard small until the next `run`. Install the demo anew for them, as
 iPadOS brings back the windows of the last time.
 
+`gtk/push UDID` sends messages to `examples/push-demo`, in front and after its
+end. A message with only `content-available` needs a phone: the simulator of iOS
+18 wakes any app for it, but without the message.
+
 ## A Japanese keyboard
 
 `gtk/japanese.steps` needs one as the first keyboard. In a simulator that is

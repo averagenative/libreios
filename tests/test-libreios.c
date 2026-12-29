@@ -136,7 +136,7 @@ test_plists(void)
 	LiConfig *local = load(LOCAL, NULL);
 	LiConfig *face = load("app: {name: F, id: org.x.f, version: 1.0.0, face_id: 'Open <it>', microphone: Notes}\n"
 		"mode: server\n", NULL);
-	LiConfig *windows = load("app: {name: W, id: org.x.w, version: 1.0.0, windows: several}\n"
+	LiConfig *windows = load("app: {name: W, id: org.x.w, version: 1.0.0, windows: several, push: development}\n"
 		"kind: gtk\nbuild: {system: meson, target: w}\n", NULL);
 	LiConfig *server = load(APP "mode: server\nserver: {address: 'https://x.org'}\n", NULL);
 	gchar *text = li_info_plist(local, "iphonesimulator-x86_64");
@@ -165,6 +165,10 @@ test_plists(void)
 	g_assert_null(strstr(text = li_info_plist(local, "iphoneos-arm64"), "UIApplicationSceneManifest"));
 	g_free(text);
 	g_assert_nonnull(strstr(text = li_info_plist(windows, "iphoneos-arm64"), "UIApplicationSupportsMultipleScenes"));
+	g_free(text);
+	g_assert_nonnull(strstr(text = li_info_plist(windows, "iphoneos-arm64"), "remote-notification"));
+	g_free(text);
+	g_assert_null(strstr(text = li_info_plist(face, "iphoneos-arm64"), "remote-notification"));
 	g_free(text);
 	li_config_free(windows);
 	li_config_free(face);

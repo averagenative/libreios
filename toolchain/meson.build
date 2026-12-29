@@ -72,4 +72,15 @@ if meson.is_cross_build()
     requires: ['gio-2.0'],
     libraries: ['-framework', 'AVFAudio', '-framework', 'UIKit', '-framework', 'Foundation'],
   )
+
+  push = static_library('libreios-push', '../shell/c/libreios-push.m',
+    objc_args: '-fobjc-arc', dependencies: dependency('gio-2.0'), install: true)
+  install_headers('../shell/c/libreios-push.h', subdir: 'libreios')
+  import('pkgconfig').generate(push,
+    name: 'libreios-push',
+    description: 'Messages of a server for an iOS app',
+    subdirs: 'libreios',
+    requires: ['gio-2.0'],
+    libraries: ['-framework', 'UserNotifications', '-framework', 'UIKit', '-framework', 'Foundation'],
+  )
 endif

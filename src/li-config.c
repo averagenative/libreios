@@ -29,6 +29,7 @@ static const Field fields[] = {
 	{ "app.languages", G_STRUCT_OFFSET(LiConfig, languages), TRUE, FALSE },
 	{ "app.orientation", G_STRUCT_OFFSET(LiConfig, orientation), FALSE, FALSE },
 	{ "app.windows", G_STRUCT_OFFSET(LiConfig, windows), FALSE, FALSE },
+	{ "app.push", G_STRUCT_OFFSET(LiConfig, push), FALSE, FALSE },
 	{ "app.microphone", G_STRUCT_OFFSET(LiConfig, microphone), FALSE, FALSE },
 	{ "app.face_id", G_STRUCT_OFFSET(LiConfig, face_id), FALSE, FALSE },
 	{ "build.system", G_STRUCT_OFFSET(LiConfig, system), FALSE, FALSE },
@@ -229,6 +230,11 @@ check(
 	if (config->orientation != NULL && !g_str_equal(config->orientation, "portrait") &&
 	    !g_str_equal(config->orientation, "landscape"))
 		return fail(error, "app.orientation is \"%s\": use portrait or landscape", config->orientation);
+	if (config->push != NULL && !g_str_equal(config->push, "development") &&
+	    !g_str_equal(config->push, "production"))
+		return fail(error, "app.push is \"%s\": use development or production", config->push);
+	if (config->push != NULL && config->kind != LI_KIND_GTK)
+		return fail(error, "app.push is only for kind: gtk");
 	if (config->windows != NULL && !g_str_equal(config->windows, "one") && !g_str_equal(config->windows, "several"))
 		return fail(error, "app.windows is \"%s\": use one or several", config->windows);
 	if (g_strcmp0(config->windows, "several") == 0 && config->kind != LI_KIND_GTK)
@@ -354,6 +360,7 @@ li_config_free(LiConfig *config)
 	g_free(config->background);
 	g_free(config->orientation);
 	g_free(config->windows);
+	g_free(config->push);
 	g_free(config->microphone);
 	g_free(config->face_id);
 	g_free(config->identity);

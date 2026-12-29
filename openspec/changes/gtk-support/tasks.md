@@ -92,5 +92,5 @@ version. "Sim" is the simulator; "phone" is a real iPhone.
 ## 12. Whole system
 
 - [ ] 12.1 Run all tests of groups 3 to 11 on the oldest iOS sim that Xcode offers and on the newest iPhone at hand, and record both
-- [ ] 12.2 Build an existing GTK program that was not written for LibreiOS, without changes to its C code; record what does not fit a phone
+- [x] 12.2 Build an existing GTK program that was not written for LibreiOS, without changes to its C code; record what does not fit a phone
 - [ ] 12.3 Check the packed app: no debug entitlement in a release build, no file outside its own storage, no open port

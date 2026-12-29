@@ -87,7 +87,8 @@ on an 11 inch iPad with iPadOS 18. Run them before `gtk/pointer.steps`: after a 
 keeps its keyboard small until the next `run`. Install the demo anew for them, as
 iPadOS brings back the windows of the last time.
 
-`gtk/ends.steps` and `gtk/purposes.steps` need `gtk/test-app`.
+`gtk/ends.steps`, `gtk/purposes.steps` and `gtk/long-menu.steps` need
+`gtk/test-app`.
 
 `gtk/push UDID` sends messages to `examples/push-demo`, in front and after its
 end. A message with only `content-available` needs a phone: the simulator of iOS

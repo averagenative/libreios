@@ -491,3 +491,29 @@ All in the simulator; the phone is still to do.
 - The backend tells the app around it when the first window is shown. `main()`
   that returns before that leaves its status on the screen; after that, the app
   closes.
+
+## Results: a program that was not written for this
+
+GNOME Text Editor 51.0 with GtkSourceView 5.22.1 and libspelling 0.4.11, some
+33,000 lines of C and its libraries, without a change in the C code. In the
+simulator it types, finds, saves, prints, restores its drafts and shows its
+settings.
+
+Changed in its build files: no `help` folder, which needs itstool, and the
+static library of libspelling, which else makes a shared one. The libraries lie
+in its `subprojects/`, and `build.options` turns off their tests and manuals.
+
+What LibreiOS lacked:
+
+- `wordexp()`, which iOS refuses: `shell/c/compat/wordexp.h` has it, for every
+  program.
+- Libraries that register types before `main()` ran before GLib had started.
+  GLib is linked first now.
+- The program is found where Meson built it, and not only in the top folder.
+- What the project installs in `share/` goes into the app: settings, icons,
+  data.
+- A finger could not scroll a menu that is longer than the screen, and a menu
+  button with a text had no name for VoiceOver. Both are faults of GTK 4.24.
+
+What does not fit a phone: shortcuts such as Ctrl+S in the menus, "Fullscreen",
+and the whole path of a file under its name. Spelling has no dictionary.

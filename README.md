@@ -101,6 +101,10 @@ web:
   `portrait` or `landscape`.
 - On an iPad, `app.windows: several` gives each main window of a GTK program an
   iPad window of its own. Without it they lie over each other, as on a phone.
+- A program of a Linux desktop often needs no change in its C code. GNOME Text
+  Editor needed two lines in its build files, and its libraries in
+  `subprojects/`. What the project installs in `share/`, its settings for
+  example, goes into the app.
 - To record sound, link `libreios-record` (pkg-config), see
   `<libreios-record.h>`, and say what for in `app.microphone`, one sentence.
 - To get messages of a server, link `libreios-push` (pkg-config), see

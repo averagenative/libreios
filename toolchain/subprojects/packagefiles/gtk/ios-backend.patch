@@ -953,7 +953,7 @@
    set_flag_from_state (ctx, GTK_ACCESSIBLE_STATE_BUSY,
                         accesskit_node_set_busy, node);
    set_flag_from_state (ctx, GTK_ACCESSIBLE_STATE_DISABLED,
-@@ -1792,12 +1923,33 @@
+@@ -1792,30 +1923,61 @@
        if (GTK_IS_WIDGET (accessible))
          {
            tooltip_text = gtk_widget_get_tooltip_text (GTK_WIDGET (accessible));
@@ -987,7 +987,16 @@
        if (!tooltip_text && gtk_at_context_is_nested_button (ctx))
          {
            GtkAccessible *parent = gtk_accessible_get_accessible_parent (accessible);
-@@ -1810,12 +1962,19 @@
+           GtkATContext *parent_ctx = gtk_accessible_get_at_context (parent);
+ 
+           gtk_at_context_realize (parent_ctx);
+-          accesskit_node_push_labelled_by (node, GTK_ACCESSKIT_CONTEXT (parent_ctx)->id);
++          if (gtk_at_context_has_accessible_property (parent_ctx, GTK_ACCESSIBLE_PROPERTY_LABEL) ||
++              gtk_at_context_has_accessible_relation (parent_ctx, GTK_ACCESSIBLE_RELATION_LABELLED_BY) ||
++              (GTK_IS_WIDGET (parent) && gtk_widget_get_tooltip_text (GTK_WIDGET (parent)) != NULL))
++            accesskit_node_push_labelled_by (node, GTK_ACCESSKIT_CONTEXT (parent_ctx)->id);
+           g_object_unref (parent_ctx);
+           g_object_unref (parent);
          }
      }
  
@@ -1432,6 +1441,27 @@
  
  #ifdef HAVE_MEDIA_GSTREAMER
    g_type_ensure (GTK_TYPE_GST_MEDIA_FILE);
+--- a/gtk/gtkmodelbutton.c
++++ b/gtk/gtkmodelbutton.c
+@@ -1508,7 +1508,9 @@
+   if (gtk_widget_get_focus_on_click (widget) && !gtk_widget_has_focus (widget))
+     gtk_widget_grab_focus (widget);
+ 
+-  gtk_gesture_set_state (GTK_GESTURE (gesture), GTK_EVENT_SEQUENCE_CLAIMED);
++  /* a claim ends the gestures around it: a finger could not scroll the menu */
++  if (gtk_gesture_single_get_current_sequence (GTK_GESTURE_SINGLE (gesture)) == NULL)
++    gtk_gesture_set_state (GTK_GESTURE (gesture), GTK_EVENT_SEQUENCE_CLAIMED);
+ }
+ 
+ static void
+@@ -1518,6 +1520,7 @@
+                   double           y,
+                   GtkWidget       *widget)
+ {
++  gtk_gesture_set_state (GTK_GESTURE (gesture), GTK_EVENT_SEQUENCE_CLAIMED);
+   if (gtk_widget_contains (widget, x, y))
+     g_signal_emit (widget, signals[SIGNAL_CLICKED], 0);
+ }
 --- a/gtk/gtknative.c
 +++ b/gtk/gtknative.c
 @@ -28,6 +28,7 @@

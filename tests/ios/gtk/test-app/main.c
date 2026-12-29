@@ -4,7 +4,8 @@
  */
 
 /* TEST=fail returns 1 before GTK starts, TEST=late returns 3 after gtk_init()
- * without a window. Otherwise: an entry for each purpose, and Quit. */
+ * without a window. Otherwise: an entry for each purpose, a menu that is longer
+ * than the screen, and Quit. */
 
 #include <gtk/gtk.h>
 
@@ -28,6 +29,43 @@ on_changed(
 }
 
 static void
+on_entry(
+	GSimpleAction	*action,
+	GVariant	*parameter,
+	gpointer	 user_data
+)
+{
+	GtkWidget *entry = gtk_entry_new();
+
+	(void)action;
+	(void)user_data;
+	gtk_editable_set_text(GTK_EDITABLE(entry), g_variant_get_string(parameter, NULL));
+	on_changed(GTK_EDITABLE(entry), NULL);
+	g_object_unref(g_object_ref_sink(entry));
+}
+
+/* Free it with g_object_unref() */
+static GMenuModel *
+make_menu(GtkApplication *app)
+{
+	static const GActionEntry actions[] = { { "entry", on_entry, "s", NULL, NULL, { 0 } } };
+	GMenu *menu = g_menu_new();
+	guint i;
+
+	g_action_map_add_action_entries(G_ACTION_MAP(app), actions, G_N_ELEMENTS(actions), app);
+	for (i = 1; i <= 40; i++) {
+		gchar *label = g_strdup_printf("Entry %u", i);
+		GMenuItem *item = g_menu_item_new(label, NULL);
+
+		g_menu_item_set_action_and_target(item, "app.entry", "s", label);
+		g_menu_append_item(menu, item);
+		g_object_unref(item);
+		g_free(label);
+	}
+	return G_MENU_MODEL(menu);
+}
+
+static void
 on_activate(
 	GtkApplication	*app,
 	gpointer	 user_data
@@ -36,12 +74,18 @@ on_activate(
 	GtkWidget *window = gtk_application_window_new(app);
 	GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
 	GtkWidget *button = gtk_button_new_with_label("Quit");
+	GtkWidget *menu_button = gtk_menu_button_new();
+	GMenuModel *menu = make_menu(app);
 	GEnumClass *purposes = g_type_class_ref(GTK_TYPE_INPUT_PURPOSE);
 	guint i;
 
 	(void)user_data;
 	g_signal_connect_swapped(button, "clicked", G_CALLBACK(g_application_quit), app);
 	gtk_box_append(GTK_BOX(box), button);
+	gtk_menu_button_set_label(GTK_MENU_BUTTON(menu_button), "Long menu");
+	gtk_menu_button_set_menu_model(GTK_MENU_BUTTON(menu_button), menu);
+	g_object_unref(menu);
+	gtk_box_append(GTK_BOX(box), menu_button);
 	for (i = 0; i < purposes->n_values; i++) {
 		GtkWidget *entry = gtk_entry_new();
 		const gchar *name = purposes->values[i].value_nick;

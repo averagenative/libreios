@@ -284,25 +284,44 @@ copy_source(
  * library. */
 static gboolean
 write_compiler(
+	const LiPaths	*paths,
 	const gchar	*path,
 	const gchar	*clang,
 	const Target	*target,
 	GError		**error
 )
 {
+	/* functions that iOS refuses, for programs that use them */
+	gchar *compat = g_build_filename(paths->shell, "c", "compat", NULL);
+	gchar *quoted = g_shell_quote(compat);
+	/* What a library does before main() runs in the order of linking, and it
+	 * can need GLib, which starts there too. */
+	gchar *prefix = g_build_filename(paths->home, "prefix", target->target, NULL);
+	gchar *libraries = g_shell_quote(prefix);
 	gchar *text = g_strdup_printf(
 		"#!/bin/bash\n"
 		"# written by libreios build\n"
-		"link=1\n"
+		"link=1 shared=0\n"
 		"for arg in \"$@\"; do\n"
-		"\tcase $arg in -c|-S|-E|-M|-MM|-fsyntax-only|-shared|-dynamiclib|-bundle|--version|-v|-print-*) link=0 ;; esac\n"
+		"\tcase $arg in\n"
+		"\t-shared|-dynamiclib|-bundle) shared=1 ;;\n"
+		"\t-c|-S|-E|-M|-MM|-fsyntax-only|--version|-v|-print-*) link=0 ;;\n"
+		"\tesac\n"
 		"done\n"
 		"extra=()\n"
-		"((link)) && extra=(-dynamiclib -install_name @rpath/Program.framework/Program)\n"
-		"exec /usr/bin/xcrun --sdk %s %s -target %s \"$@\" ${extra[@]+\"${extra[@]}\"}\n",
-		target->sdk, clang, target->triple);
+		"((link && !shared)) && extra=(-dynamiclib -install_name @rpath/Program.framework/Program)\n"
+		"first=()\n"
+		"for lib in glib gobject; do\n"
+		"\t((link)) && [ -f %s/lib/lib$lib-2.0.a ] && first+=(%s/lib/lib$lib-2.0.a)\n"
+		"done\n"
+		"exec /usr/bin/xcrun --sdk %s %s -target %s -isystem %s ${first[@]+\"${first[@]}\"} \"$@\" ${extra[@]+\"${extra[@]}\"}\n",
+		libraries, libraries, target->sdk, clang, target->triple, quoted);
 	gboolean ok = g_file_set_contents(path, text, -1, error) && g_chmod(path, 0755) == 0;
 
+	g_free(libraries);
+	g_free(prefix);
+	g_free(quoted);
+	g_free(compat);
 	g_free(text);
 	return ok;
 }
@@ -365,7 +384,7 @@ build_make(
 	g_ptr_array_add(argv, g_strdup(config->target));
 	g_ptr_array_add(argv, NULL);
 
-	if (copy_source(paths, copy, error) && write_compiler(compiler, "clang", target, error) &&
+	if (copy_source(paths, copy, error) && write_compiler(paths, compiler, "clang", target, error) &&
 	    write_pkg_config(tools, error) &&
 	    run_argv(copy, env, (gchar **)argv->pdata, NULL, error))
 		program = g_build_filename(copy, config->target, NULL);
@@ -378,6 +397,52 @@ build_make(
 	g_free(prefix);
 	g_free(compiler);
 	g_free(copy);
+	return program;
+}
+
+/* Where Meson put the program: in the folder of the meson.build that has it.
+ * Free it with g_free(). */
+static gchar *
+find_program(
+	const LiConfig	 *config,
+	const gchar	 *build,
+	gchar		**env,
+	GError		**error
+)
+{
+	const gchar *argv[] = { "ninja", "-C", build, "-t", "targets", "all", NULL };
+	/* a shared_library('NAME') is libNAME.dylib */
+	gchar *library = g_strdup_printf("lib%s.dylib", config->target);
+	gchar *listing = NULL;
+	gchar *program = NULL;
+	gchar **lines;
+	guint i;
+
+	if (run_argv(NULL, env, (gchar **)argv, &listing, error)) {
+		lines = g_strsplit(listing, "\n", -1);
+		for (i = 0; program == NULL && lines[i] != NULL; i++) {
+			gchar *end = strstr(lines[i], ": ");
+			gchar *name;
+
+			/* not "phony", a name for another target */
+			if (end == NULL || g_str_equal(end, ": phony"))
+				continue;
+			*end = '\0';
+			name = g_path_get_basename(lines[i]);
+			if (g_str_equal(name, config->target) || g_str_equal(name, library)) {
+				program = g_build_filename(build, lines[i], NULL);
+				if (!g_file_test(program, G_FILE_TEST_IS_REGULAR))
+					g_clear_pointer(&program, g_free);
+			}
+			g_free(name);
+		}
+		g_strfreev(lines);
+		if (program == NULL)
+			g_set_error(error, LI_CONFIG_ERROR, LI_CONFIG_ERROR_INVALID,
+				"the build made no program %s", config->target);
+	}
+	g_free(listing);
+	g_free(library);
 	return program;
 }
 
@@ -407,7 +472,7 @@ build_meson(
 	GPtrArray *argv = g_ptr_array_new();
 	gchar *program = NULL;
 	gboolean ok = g_file_set_contents(cross_app, text, -1, error) &&
-		write_compiler(cc, "clang", target, error) && write_compiler(cxx, "clang++", target, error);
+		write_compiler(paths, cc, "clang", target, error) && write_compiler(paths, cxx, "clang++", target, error);
 	guint i;
 
 	if (ok && !g_file_test(ninja, G_FILE_TEST_EXISTS)) {
@@ -427,15 +492,7 @@ build_meson(
 		ok = run_argv(NULL, env, (gchar **)argv->pdata, NULL, error);
 	}
 	if (ok && li_run(NULL, env, error, meson, "compile", "-C", build, config->target, NULL)) {
-		/* a shared_library('NAME') is libNAME.dylib */
-		gchar *file = g_strdup_printf("lib%s.dylib", config->target);
-
-		program = g_build_filename(build, file, NULL);
-		if (!g_file_test(program, G_FILE_TEST_EXISTS)) {
-			g_free(program);
-			program = g_build_filename(build, config->target, NULL);
-		}
-		g_free(file);
+		program = find_program(config, build, env, error);
 	}
 	g_ptr_array_unref(argv);
 	g_free(meson);
@@ -713,7 +770,7 @@ compile_shell(
 }
 
 /* GTK reads its settings, and those of the program, from one compiled file.
- * The program can have its own *.gschema.xml in assets/share/glib-2.0/schemas. */
+ * The program can have its own, installed by Meson or in assets/share/glib-2.0/schemas. */
 static gboolean
 add_schemas(
 	const LiPaths	*paths,
@@ -798,6 +855,29 @@ add_languages(
 	return ok;
 }
 
+/* What the project installs for itself: settings, icons, other data. */
+static gboolean
+add_data(
+	const LiPaths	*paths,
+	const gchar	*assets,
+	GError		**error
+)
+{
+	gchar *build = g_build_filename(paths->work, "meson", NULL);
+	gchar *script = g_build_filename(paths->shell, "install-data.py", NULL);
+	gchar *meson = g_build_filename(paths->home, "tools", "bin", "meson", NULL);
+	gchar *path = g_strdup_printf("%s/tools/bin:%s/prefix/host/bin:%s", paths->home, paths->home, g_getenv("PATH"));
+	gchar **env = g_environ_setenv(g_get_environ(), "PATH", path, TRUE);
+	gboolean ok = li_run(NULL, env, error, meson, "runpython", script, build, assets, NULL);
+
+	g_strfreev(env);
+	g_free(path);
+	g_free(meson);
+	g_free(script);
+	g_free(build);
+	return ok;
+}
+
 /* The symbolic icons that GTK programs name; GTK itself has only a few. */
 static gboolean
 add_icons(
@@ -861,6 +941,8 @@ li_build(
 		g_mkdir_with_parents(assets, 0755);
 	for (i = 0; ok && i < config->assets->len; i++)
 		ok = li_run(NULL, NULL, error, "/bin/cp", "-RL", g_ptr_array_index(config->assets, i), assets, NULL);
+	if (ok && config->kind == LI_KIND_GTK && !g_str_equal(config->system, "make"))
+		ok = add_data(paths, assets, error);
 	if (ok && config->kind == LI_KIND_GTK)
 		ok = add_schemas(paths, target, assets, error) && add_icons(paths, target, assets, error) &&
 			add_languages(config, paths, target, assets, error);

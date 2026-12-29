@@ -8,7 +8,7 @@ version. "Sim" is the simulator; "phone" is a real iPhone.
 - [x] 1.1 Patch GTK's check for macOS, and add a disabled iOS backend option to its build; check that GTK gets past that step for a sim target
 - [x] 1.2 Patch Cairo to use CoreGraphics and CoreText on iOS; check with a C program in the sim that writes a PNG with text
 - [x] 1.3 Patch Pango to use CoreText on iOS; check that a PNG shows Latin, Arabic, Chinese and an emoji. If the patch is not small, write down why and use fontconfig with bundled fonts
-- [ ] 1.4 Build all of GTK for both sims and for `iphoneos-arm64`, with an empty iOS backend; check that a program that links `gtk4` builds for each
+- [x] 1.4 Build all of GTK for both sims and for `iphoneos-arm64`, with an empty iOS backend; check that a program that links `gtk4` builds for each
 - [x] 1.5 Leave GTK out of web apps; check that `examples/hello` has no GTK symbol and its size has not changed by more than 1%
 - [x] 1.6 Write `toolchain/LIBRARIES.md` with version, licence and origin of each library; check it against the wraps
 

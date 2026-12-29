@@ -560,6 +560,12 @@ come from the profile, but no app was signed for distribution yet.
 The GTK demo, just started in the simulator, had no open port and wrote only in
 its own storage.
 
+## Results: the simulator of an Apple-chip Mac
+
+GTK, libadwaita and both demos build for `iphonesimulator-arm64`, on an Intel Mac
+in 16 minutes, and `check-app.sh` accepts the apps. They have not run yet: that
+needs a Mac with an Apple chip.
+
 ## Results: other versions of iOS
 
 The tests are written for iOS 18.3 on an iPhone 16 Pro. Of the 21 for a phone:

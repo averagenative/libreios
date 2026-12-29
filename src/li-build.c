@@ -298,6 +298,9 @@ write_compiler(
 	 * can need GLib, which starts there too. */
 	gchar *prefix = g_build_filename(paths->home, "prefix", target->target, NULL);
 	gchar *libraries = g_shell_quote(prefix);
+	/* __FILE__ is in the app, and would show the folders of this Mac */
+	gchar *map = g_strdup_printf("-ffile-prefix-map=%s=.", paths->source);
+	gchar *short_paths = g_shell_quote(map);
 	gchar *text = g_strdup_printf(
 		"#!/bin/bash\n"
 		"# written by libreios build\n"
@@ -314,10 +317,12 @@ write_compiler(
 		"for lib in glib gobject; do\n"
 		"\t((link)) && [ -f %s/lib/lib$lib-2.0.a ] && first+=(%s/lib/lib$lib-2.0.a)\n"
 		"done\n"
-		"exec /usr/bin/xcrun --sdk %s %s -target %s -isystem %s ${first[@]+\"${first[@]}\"} \"$@\" ${extra[@]+\"${extra[@]}\"}\n",
-		libraries, libraries, target->sdk, clang, target->triple, quoted);
+		"exec /usr/bin/xcrun --sdk %s %s -target %s %s -isystem %s ${first[@]+\"${first[@]}\"} \"$@\" ${extra[@]+\"${extra[@]}\"}\n",
+		libraries, libraries, target->sdk, clang, target->triple, short_paths, quoted);
 	gboolean ok = g_file_set_contents(path, text, -1, error) && g_chmod(path, 0755) == 0;
 
+	g_free(short_paths);
+	g_free(map);
 	g_free(libraries);
 	g_free(prefix);
 	g_free(quoted);
@@ -613,7 +618,10 @@ narrow_push(
 {
 	const gchar *argv[] = { "/usr/bin/plutil", "-extract", "aps-environment", "raw", "-o", "-", rights, NULL };
 	gchar *allowed = NULL;
-	gboolean has_push = run_argv(NULL, NULL, (gchar **)argv, &allowed, NULL);
+	gint status = -1;
+	/* plutil complains when there is none, which is no problem */
+	gboolean has_push = g_spawn_sync(NULL, (gchar **)argv, NULL, G_SPAWN_STDERR_TO_DEV_NULL, NULL, NULL,
+		&allowed, NULL, &status, NULL) && status == 0;
 	gboolean ok = TRUE;
 
 	if (config->push == NULL) {

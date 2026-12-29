@@ -121,3 +121,9 @@ The other tests need `$en` in both places, and a restart.
 - If dark mode never arrives, look at the Settings app: once the simulator
   itself stayed light until it was restarted.
 - Only for the simulator: the runner reads the app's files from the Mac.
+
+## A packed app
+
+`check-app.sh APP...` fails if an app shows folders of the Mac that built it, or
+can be debugged although its profile is for distribution. Run it on what you
+give to others.

@@ -64,25 +64,50 @@ has_rust() {
 	fi
 }
 
+# The libraries keep the paths of their build, and with them the name of the
+# user: an app would show both to everyone. So a library for iOS is told that it
+# is in /libreios, and names its sources by short paths.
+readonly APP_PREFIX=/libreios
+short_paths() {
+	local cargo=${CARGO_HOME:-$HOME/.cargo} flags
+	flags="'-ffile-prefix-map=$here=toolchain', '-ffile-prefix-map=$out=libreios'"
+	# the arguments of ios.ini too: this file comes after it
+	flags="['-Werror=unguarded-availability', $flags]"
+	printf '[built-in options]\nc_args = %s\nobjc_args = %s\ncpp_args = %s\n' "$flags" "$flags" "$flags" >"$out/paths.ini"
+	export CARGO_ENCODED_RUSTFLAGS
+	printf -v CARGO_ENCODED_RUSTFLAGS -- '--remap-path-prefix=%s=cargo\x1f--remap-path-prefix=%s=toolchain\x1f--remap-path-prefix=%s=libreios' \
+		"$cargo" "$here" "$out"
+}
+
 setup_target() {
-	local target=$1 build=$out/build/$1 options=()
+	local target=$1 build=$out/build/$1 prefix=$APP_PREFIX options=()
 	[[ -f $build/build.ninja ]] && return
 	if [[ $target == host ]]; then
+		prefix=$out/prefix/host
 		options=(--native-file "$here/host.ini")
 	else
 		options=(--cross-file "$out/pkgconfig.ini"
 			--cross-file "$here/../shell/cross/$target.ini"
 			--cross-file "$here/../shell/cross/ios.ini"
+			--cross-file "$out/paths.ini"
+			-Dpkgconfig.relocatable=true
 			"-Dgtk:accesskit=$(has_rust "$target")")
 	fi
-	meson setup "$build" "$here" --prefix "$out/prefix/$target" --libdir lib \
+	meson setup "$build" "$here" --prefix "$prefix" --libdir lib \
 		"${options[@]}"
 }
 
 build_target() {
 	local target=$1
 	meson compile -C "$out/build/$target" -j "${LIBREIOS_JOBS:-$jobs}" --ninja-args=-k,0
-	meson install -C "$out/build/$target" --quiet
+	if [[ $target == host ]]; then
+		meson install -C "$out/build/$target" --quiet
+	else
+		# what goes to /libreios arrives in the prefix of the target
+		mkdir -p "$out/stage/$target" "$out/prefix/$target"
+		ln -sfn "$out/prefix/$target" "$out/stage/$target$APP_PREFIX"
+		meson install -C "$out/build/$target" --quiet --destdir "$out/stage/$target"
+	fi
 }
 
 configure_target() {
@@ -113,6 +138,7 @@ main() {
 	export PATH=$out/tools/bin:$out/prefix/host/bin:$PATH
 	command -v pkg-config >/dev/null || die "pkg-config is not installed (brew install pkgconf)"
 	printf "[properties]\npkg_config_libdir = ['%s']\n" "$out/no-pkgconfig" >"$out/pkgconfig.ini"
+	short_paths
 	fetch_certificates
 	printf 'build the shader compiler\n'
 	build_shader_compiler >"$out/build/glslang.log" 2>&1 || die "building glslang failed; see $out/build/glslang.log"

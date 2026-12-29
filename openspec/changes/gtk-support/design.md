@@ -517,3 +517,16 @@ What LibreiOS lacked:
 
 What does not fit a phone: shortcuts such as Ctrl+S in the menus, "Fullscreen",
 and the whole path of a file under its name. Spelling has no dictionary.
+
+## Results: the packed app
+
+Apps had some 80 paths of the Mac that built them, and with them the name of
+its user: `__FILE__` in C and Rust, and the prefix that GLib, Pango and GTK
+keep. Libraries for iOS are now configured for `/libreios`, installed into the
+prefix of their target with DESTDIR, and found by relocatable pkg-config files.
+`tests/ios/check-app.sh APP` looks for such paths in every file of an app, and
+for the right to be debugged where the profile is for distribution. The rights
+come from the profile, but no app was signed for distribution yet.
+
+The GTK demo, just started in the simulator, had no open port and wrote only in
+its own storage.

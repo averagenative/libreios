@@ -8,11 +8,15 @@
 
 #include <cairo-pdf.h>
 #include <glib/gi18n.h>
+#include <string.h>
 #include <time.h>
 
 #include <gtk/gtk.h>
 #ifdef HAVE_RECORD
 #include <libreios-record.h>
+#endif
+#ifdef HAVE_KEY
+#include <libreios-device-key.h>
 #endif
 #include <locale.h>
 
@@ -940,6 +944,174 @@ on_record(
 }
 #endif
 
+#ifdef HAVE_KEY
+/* The page of "Face ID": NULL while it is not shown */
+static struct {
+	GtkWidget	*box, *entry, *status;
+} vault;
+
+static gchar *
+vault_path(void)
+{
+	return g_build_filename(g_get_user_data_dir(), "secret.sealed", NULL);
+}
+
+static void
+vault_say(
+	const gchar	*key,
+	const gchar	*text
+)
+{
+	note("secret", key);
+	if (vault.box != NULL)
+		gtk_label_set_text(GTK_LABEL(vault.status), text);
+}
+
+static void
+vault_fail(GError *error)
+{
+	vault_say(error->code == G_IO_ERROR_CANCELLED ? "cancelled" :
+		error->code == G_IO_ERROR_NOT_FOUND ? "gone" :
+		error->code == G_IO_ERROR_INVALID_DATA ? "damaged" : "failed", error->message);
+	g_error_free(error);
+}
+
+static void
+on_vault_sealed(
+	GObject		*window,
+	GAsyncResult	*result,
+	gpointer	 data
+)
+{
+	GError *error = NULL;
+	GBytes *sealed = libreios_device_key_finish(window, result, NULL, &error);
+	gchar *path = vault_path();
+
+	(void)data;
+	if (sealed != NULL && g_file_set_contents(path, g_bytes_get_data(sealed, NULL),
+		(gssize)g_bytes_get_size(sealed), &error)) {
+		if (vault.box != NULL)
+			gtk_editable_set_text(GTK_EDITABLE(vault.entry), "");
+		vault_say("sealed", "It is sealed. Open it, also after a new start.");
+	} else {
+		vault_fail(error);
+	}
+	g_clear_pointer(&sealed, g_bytes_unref);
+	g_free(path);
+}
+
+static void
+on_vault_opened(
+	GObject		*window,
+	GAsyncResult	*result,
+	gpointer	 data
+)
+{
+	GError *error = NULL;
+	gboolean outdated = FALSE;
+	GBytes *secret = libreios_device_key_finish(window, result, &outdated, &error);
+	gchar *text;
+
+	(void)data;
+	if (secret == NULL) {
+		vault_fail(error);
+		return;
+	}
+	text = g_strdup_printf("The secret is: %.*s", (int)g_bytes_get_size(secret),
+		(const gchar *)g_bytes_get_data(secret, NULL));
+	vault_say("opened", text);
+	g_free(text);
+	/* there was no passcode when it was sealed, and now there is one */
+	if (outdated)
+		libreios_device_key_seal_async(window, "demo", "Seal the secret", secret, NULL, on_vault_sealed, NULL);
+	g_bytes_unref(secret);
+}
+
+static void
+on_vault_seal(
+	GtkWidget	*button,
+	gpointer	 data
+)
+{
+	const gchar *text = gtk_editable_get_text(GTK_EDITABLE(vault.entry));
+	GBytes *secret = g_bytes_new(text, strlen(text));
+
+	(void)data;
+	libreios_device_key_seal_async(gtk_widget_get_root(button), "demo", "Seal the secret", secret,
+		NULL, on_vault_sealed, NULL);
+	g_bytes_unref(secret);
+}
+
+static void
+on_vault_open(
+	GtkWidget	*button,
+	gpointer	 data
+)
+{
+	gchar *path = vault_path(), *contents;
+	gsize length;
+
+	(void)data;
+	if (g_file_get_contents(path, &contents, &length, NULL)) {
+		GBytes *sealed = g_bytes_new_take(contents, length);
+
+		libreios_device_key_open_async(gtk_widget_get_root(button), "demo", "Open the secret", sealed,
+			NULL, on_vault_opened, NULL);
+		g_bytes_unref(sealed);
+	} else {
+		vault_say("none", "There is no secret yet. Type one and seal it.");
+	}
+	g_free(path);
+}
+
+static void
+on_vault_gone(
+	gpointer	 data,
+	GObject		*box
+)
+{
+	(void)data;
+	(void)box;
+	vault.box = NULL;
+}
+
+/* Seals a text with the key of the phone, and opens it after Face ID */
+static void
+on_key_page(
+	GSimpleAction	*action,
+	GVariant	*parameter,
+	gpointer	 app
+)
+{
+	GtkWidget *seal, *open;
+
+	(void)action;
+	(void)parameter;
+	if (vault.box != NULL)
+		return;
+	vault.box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 24);
+	gtk_widget_set_margin_top(vault.box, 48);
+	gtk_widget_set_margin_start(vault.box, 24);
+	gtk_widget_set_margin_end(vault.box, 24);
+	vault.status = gtk_label_new("Type a secret. Only Face ID or your passcode opens it again.");
+	gtk_label_set_wrap(GTK_LABEL(vault.status), TRUE);
+	gtk_label_set_justify(GTK_LABEL(vault.status), GTK_JUSTIFY_CENTER);
+	vault.entry = gtk_entry_new();
+	gtk_entry_set_placeholder_text(GTK_ENTRY(vault.entry), "Secret");
+	seal = gtk_button_new_with_label("Seal");
+	open = gtk_button_new_with_label("Open the secret");
+	g_signal_connect(seal, "clicked", G_CALLBACK(on_vault_seal), NULL);
+	g_signal_connect(open, "clicked", G_CALLBACK(on_vault_open), NULL);
+	gtk_box_append(GTK_BOX(vault.box), vault.status);
+	gtk_box_append(GTK_BOX(vault.box), vault.entry);
+	gtk_box_append(GTK_BOX(vault.box), seal);
+	gtk_box_append(GTK_BOX(vault.box), open);
+	g_object_weak_ref(G_OBJECT(vault.box), on_vault_gone, NULL);
+	gtk_window_set_child(gtk_application_get_active_window(app), vault.box);
+	note("page", "key");
+}
+#endif
+
 /* An iPad shows it beside the first one, see app.windows in libreios.yaml */
 static void
 on_new_window(
@@ -1317,6 +1489,9 @@ on_activate(
 #ifdef HAVE_RECORD
 	g_menu_append(menu, "Record", "app.record");
 #endif
+#ifdef HAVE_KEY
+	g_menu_append(menu, "Face ID", "app.key");
+#endif
 	g_menu_append(menu, "Drag and drop", "app.drag");
 	g_menu_append(menu, "New window", "app.new-window");
 	g_menu_append(menu, "Close window", "window.close");
@@ -1414,6 +1589,9 @@ main(
 		{ "broken", on_video, NULL, NULL, NULL, { 0 } },
 #ifdef HAVE_RECORD
 		{ "record", on_record, NULL, NULL, NULL, { 0 } },
+#endif
+#ifdef HAVE_KEY
+		{ "key", on_key_page, NULL, NULL, NULL, { 0 } },
 #endif
 		{ "new-window", on_new_window, NULL, NULL, NULL, { 0 } },
 		{ "print", on_print, NULL, NULL, NULL, { 0 } },

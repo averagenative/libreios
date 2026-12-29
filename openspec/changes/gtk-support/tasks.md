@@ -97,10 +97,10 @@ version. "Sim" is the simulator; "phone" is a real iPhone.
 
 ## 13. What LibreDroid has and LibreiOS lacks
 
-- [ ] 13.1 Time zone: check in the sim and on the phone that GLib's local time is that of the phone, also after a change of the zone; if not, set the zone before `main()`
-- [ ] 13.2 A key behind Face ID, `libreios-device-key`, with the functions, answers and errors of `libredroid-device-key.h`, so that one program needs little `#ifdef`; use the Keychain and the Secure Enclave, no cipher of our own; check in the sim sealing, opening, a refused face, a closed question, damaged bytes and a lost key
+- [x] 13.1 Time zone: check in the sim and on the phone that GLib's local time is that of the phone, also after a change of the zone; if not, set the zone before `main()`
+- [x] 13.2 A key behind Face ID, `libreios-device-key`, with the functions, answers and errors of `libredroid-device-key.h`, so that one program needs little `#ifdef`; use the Keychain and the Secure Enclave, no cipher of our own; check in the sim sealing, opening, a refused face, a closed question, damaged bytes and a lost key
 - [ ] 13.3 Try 13.2 on the phone: Face ID, the passcode instead, and a phone where the passcode was removed
-- [ ] 13.4 `permissions` in the project file and `libreios_request_permission_async()`, as in LibreDroid, first for the camera and the microphone, each with its sentence for iOS; check allow, refuse, and a name that the file does not have
+- [x] 13.4 `libreios_request_permission_async()`, as in LibreDroid, for the camera and the microphone; its sentence for iOS, `app.camera` or `app.microphone`, is what declares one, so there is no list `permissions`; check allow, refuse, and a name that the file does not have
 - [ ] 13.5 A `signing` section for release builds: an `.ipa` signed for distribution, without debug entitlements; passwords and keys stay out of the project file and the log (needs the owner's distribution certificate)
 - [ ] 13.6 A documented way to publish: App Store Connect or TestFlight, with the privacy manifest that Apple asks for, and what the licences of the app and its libraries (AGPL, LGPL) mean for the App Store
 - [ ] 13.7 GStreamer, libdex and libpq: add each one when a program needs it, not before

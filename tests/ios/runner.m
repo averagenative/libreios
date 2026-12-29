@@ -13,6 +13,7 @@
 
 #import <XCTest/XCTest.h>
 #import <objc/runtime.h>
+#include <notify.h>
 
 static const NSTimeInterval kPatience = 5;
 
@@ -518,6 +519,19 @@ compare(
 			[self settle:element];
 		/* not [element tap], which refuses an element that iOS says is covered */
 		[[element coordinateWithNormalizedOffset:CGVectorMake(0.5, 0.5)] tap];
+	} else if ([verb isEqualToString:@"face"]) {
+		/* what "Features > Face ID" of the Simulator does */
+		NSDictionary<NSString *, NSString *> *names = @{ @"seen": @"com.apple.BiometricKit_Sim.pearl.match",
+			@"other": @"com.apple.BiometricKit_Sim.pearl.nomatch",
+			@"known": @"com.apple.BiometricKit.enrollmentChanged",
+			@"unknown": @"com.apple.BiometricKit.enrollmentChanged" };
+		int token;
+
+		XCTAssertNotNil(names[rest], @"face needs known, unknown, seen or other");
+		notify_register_check(names[rest].UTF8String, &token);
+		notify_set_state(token, [rest isEqualToString:@"unknown"] ? 0 : 1);
+		notify_post(names[rest].UTF8String);
+		notify_cancel(token);
 	} else if ([verb isEqualToString:@"menu"]) {
 		XCUIElement *item = self.app.menuItems[rest].firstMatch;
 

@@ -1,9 +1,10 @@
-# An ordinary GTK program; only its recording is of iOS.
+# An ordinary GTK program; only its recording and its Face ID are of iOS.
 app:
   name: GTK demo
   id: org.libreios.gtkdemo
   version: 0.1.0
   microphone: The demo records a sound and plays it to you.
+  face_id: The demo opens a secret that you typed.
   windows: several
   languages: [ar, de, ja, zh_CN]
 kind: gtk

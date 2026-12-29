@@ -567,6 +567,18 @@ GLib took UTC for the local time on an iPhone: an app may not read
 and GLib does so now. A simulator has the files of the Mac, so it never showed the
 fault. On the 12 the zone and the offset are right. Named zones worked before.
 
+## Results: a secret behind Face ID
+
+`libreios-device-key` has the functions, answers and errors of LibreDroid's. A key
+in the Secure Enclave seals with ECIES and AES-GCM of the Security framework, so
+there is no cipher of our own. A phone without a passcode gets a second key that
+asks for nobody; "outdated" tells the program when to seal again. Sealing asks for
+nobody, as it needs only the public key; LibreDroid asks there too.
+
+A simulator has no passcode and maybe no Secure Enclave, so its key is an ordinary
+one of the Keychain, and Face ID only comes before it. That the key itself refuses
+without the person is to be seen on a phone (13.3).
+
 ## Results: the simulator of an Apple-chip Mac
 
 GTK, libadwaita and both demos build for `iphonesimulator-arm64`, on an Intel Mac

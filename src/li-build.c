@@ -194,6 +194,8 @@ li_info_plist(
 	if (config->push != NULL)
 		g_string_append(text, "\t<key>UIBackgroundModes</key><array><string>remote-notification</string></array>\n");
 	/* iOS ends a program that asks for one of these without it */
+	if (config->camera != NULL)
+		plist_string(text, "NSCameraUsageDescription", config->camera);
 	if (config->microphone != NULL)
 		plist_string(text, "NSMicrophoneUsageDescription", config->microphone);
 	if (config->face_id != NULL)

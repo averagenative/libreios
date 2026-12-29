@@ -52,6 +52,7 @@ Coordinates are points from the upper left corner of the window.
 | `see LABEL`, `touch LABEL` | waits for it in the accessibility tree, and touches it |
 | `menu LABEL` | chooses from the menu over a text |
 | `answer LABEL` | touches a button in a question of iOS, for a permission |
+| `face known`, `face seen`, `face other` | a simulator only: sets up Face ID, shows it the face or another one |
 | `expect VALUE = VALUE` | also `!=`, `<`, `>`; tries for 5 seconds |
 | `from-ios 26 STEP`, `before-ios 26 STEP` | a step for these versions only, as the dialogs of iOS differ |
 | `wait SECONDS` | only to check that something does *not* happen |
@@ -91,7 +92,8 @@ keeps its keyboard small until the next `run`. Install the demo anew for them, a
 iPadOS brings back the windows of the last time.
 
 `gtk/ends.steps`, `gtk/purposes.steps`, `gtk/long-menu.steps`,
-`gtk/closed-folder.steps`, `gtk/group.steps` and `gtk/fonts.steps` need `gtk/test-app`.
+`gtk/closed-folder.steps`, `gtk/group.steps`, `gtk/fonts.steps`, `gtk/key.steps` and `gtk/permissions.steps`
+need `gtk/test-app`, the last two freshly installed.
 
 `gtk/push UDID` sends messages to `examples/push-demo`, in front and after its
 end. A message with only `content-available` needs a phone: the simulator of iOS

@@ -105,13 +105,19 @@ web:
   Editor needed two lines in its build files, and its libraries in
   `subprojects/`. What the project installs in `share/`, its settings for
   example, goes into the app.
+- To ask for the camera or the microphone, link `libreios` (pkg-config), see
+  `<libreios.h>`, and say what for in `app.camera` or `app.microphone`, one
+  sentence. The functions are those of LibreDroid's `libredroid.h`.
 - To record sound, link `libreios-record` (pkg-config), see
   `<libreios-record.h>`, and say what for in `app.microphone`, one sentence.
 - To get messages of a server, link `libreios-push` (pkg-config), see
   `<libreios-push.h>`, and set `app.push` to `development` or `production`. The
   App ID and the provisioning profile need push as well. `examples/push-demo` has
   a script, `send`, that sends one through Apple.
-- Before a program uses Face ID, say what for in `app.face_id`, one sentence.
+- To keep a secret that only Face ID, Touch ID or the passcode opens, link
+  `libreios-device-key` (pkg-config), see `<libreios-device-key.h>`, and say
+  what for in `app.face_id`, one sentence. The functions are those of
+  LibreDroid's `libredroid-device-key.h`.
 - iOS stops an app in the background, and its program with it.
 
 ## GTK apps

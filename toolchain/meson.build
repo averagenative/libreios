@@ -73,6 +73,29 @@ if meson.is_cross_build()
     libraries: ['-framework', 'AVFAudio', '-framework', 'UIKit', '-framework', 'Foundation'],
   )
 
+  permissions = static_library('libreios', '../shell/c/libreios.m',
+    objc_args: '-fobjc-arc', dependencies: dependency('gio-2.0'), install: true)
+  install_headers('../shell/c/libreios.h', subdir: 'libreios')
+  import('pkgconfig').generate(permissions,
+    name: 'libreios',
+    description: 'The permissions of an iOS app',
+    subdirs: 'libreios',
+    requires: ['gio-2.0'],
+    libraries: ['-framework', 'AVFoundation', '-framework', 'Foundation'],
+  )
+
+  device_key = static_library('libreios-device-key', '../shell/c/libreios-device-key.m',
+    objc_args: '-fobjc-arc', dependencies: dependency('gio-2.0'), install: true)
+  install_headers('../shell/c/libreios-device-key.h', subdir: 'libreios')
+  import('pkgconfig').generate(device_key,
+    name: 'libreios-device-key',
+    description: 'A secret behind Face ID in an iOS app',
+    subdirs: 'libreios',
+    requires: ['gio-2.0'],
+    libraries: ['-framework', 'LocalAuthentication', '-framework', 'Security', '-framework', 'UIKit',
+      '-framework', 'Foundation'],
+  )
+
   # what GNOME programs expect of a desktop
   install_data('schemas/org.gnome.desktop.privacy.gschema.xml',
     install_dir: get_option('datadir') / 'glib-2.0' / 'schemas')

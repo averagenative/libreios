@@ -6,11 +6,16 @@
 /* TEST=fail returns 1 before GTK starts, TEST=late returns 3 after gtk_init()
  * without a window. TEST=closed opens a file dialog in a folder that the
  * program may not read. TEST=group has two check buttons that become a group,
- * and so get new elements for VoiceOver. TEST=fonts draws several scripts into fonts.png, with Pango
+ * and so get new elements for VoiceOver. TEST=permissions asks for
+ * them. TEST=key seals a secret with the key of
+ * the phone and opens it, whole and damaged. TEST=fonts draws several scripts into fonts.png, with Pango
  * and Cairo alone, before the window. Otherwise: an entry for each purpose, a menu that is longer
  * than the screen, and Quit. */
 
 #include <gtk/gtk.h>
+#include <libreios.h>
+#include <libreios-device-key.h>
+#include <string.h>
 
 static void
 on_changed(
@@ -132,6 +137,146 @@ make_group_page(void)
 	return box;
 }
 
+static GBytes *sealed;
+
+static void
+note_key(
+	const gchar	*text,
+	gboolean	 outdated
+)
+{
+	static gint count;
+	GKeyFile *state = g_key_file_new();
+	gchar *path = g_build_filename(g_get_user_data_dir(), "key.ini", NULL);
+
+	g_key_file_set_string(state, "test", "key", text);
+	g_key_file_set_boolean(state, "test", "outdated", outdated);
+	g_key_file_set_integer(state, "test", "count", ++count);
+	g_mkdir_with_parents(g_get_user_data_dir(), 0700);
+	g_key_file_save_to_file(state, path, NULL);
+	g_free(path);
+	g_key_file_unref(state);
+}
+
+static void
+on_key(
+	GObject		*window,
+	GAsyncResult	*result,
+	gpointer	 seals
+)
+{
+	GError *error = NULL;
+	gboolean outdated = FALSE;
+	GBytes *bytes = libreios_device_key_finish(window, result, &outdated, &error);
+
+	if (error != NULL) {
+		note_key(error->code == G_IO_ERROR_CANCELLED ? "cancelled" :
+			error->code == G_IO_ERROR_NOT_FOUND ? "gone" :
+			error->code == G_IO_ERROR_INVALID_DATA ? "damaged" : error->message, FALSE);
+		g_error_free(error);
+	} else if (seals != NULL) {
+		g_clear_pointer(&sealed, g_bytes_unref);
+		sealed = g_bytes_ref(bytes);
+		note_key(g_strstr_len(g_bytes_get_data(bytes, NULL), (gssize)g_bytes_get_size(bytes), "secret") == NULL ?
+			"sealed" : "readable", FALSE);
+	} else {
+		note_key(g_bytes_get_size(bytes) == 6 && memcmp(g_bytes_get_data(bytes, NULL), "secret", 6) == 0 ?
+			"opened" : "wrong", outdated);
+	}
+	g_clear_pointer(&bytes, g_bytes_unref);
+}
+
+static void
+on_key_button(
+	GtkButton	*button,
+	gpointer	 window
+)
+{
+	const gchar *label = gtk_button_get_label(button);
+	GBytes *secret = g_bytes_new_static("secret", 6);
+
+	if (g_str_equal(label, "Seal")) {
+		libreios_device_key_seal_async(window, "test", "Open the test", secret, NULL, on_key, button);
+	} else if (sealed != NULL && g_str_equal(label, "Open damaged")) {
+		gsize length = g_bytes_get_size(sealed);
+		guchar *copy = g_memdup2(g_bytes_get_data(sealed, NULL), length);
+		GBytes *damaged;
+
+		copy[length - 1] ^= 1;
+		damaged = g_bytes_new_take(copy, length);
+		libreios_device_key_open_async(window, "test", "Open the test", damaged, NULL, on_key, NULL);
+		g_bytes_unref(damaged);
+	} else if (sealed != NULL) {
+		/* no key has the other name */
+		libreios_device_key_open_async(window, g_str_equal(label, "Open") ? "test" : "other",
+			"Open the test", sealed, NULL, on_key, NULL);
+	}
+	g_bytes_unref(secret);
+}
+
+static void
+on_permission(
+	GObject		*window,
+	GAsyncResult	*result,
+	gpointer	 data
+)
+{
+	GError *error = NULL;
+
+	(void)data;
+	if (libreios_request_permission_finish(window, result, &error)) {
+		note_key("allowed", FALSE);
+		return;
+	}
+	note_key(error->code == G_IO_ERROR_PERMISSION_DENIED ? "refused" :
+		error->code == G_IO_ERROR_INVALID_ARGUMENT ? "unknown" : error->message, FALSE);
+	g_error_free(error);
+}
+
+static void
+on_permission_button(
+	GtkButton	*button,
+	gpointer	 window
+)
+{
+	note_key("asked", FALSE);
+	libreios_request_permission_async(window, gtk_button_get_label(button), NULL, on_permission, NULL);
+}
+
+static GtkWidget *
+make_permission_page(GtkWidget *window)
+{
+	static const gchar *const names[] = { "camera", "microphone", "contacts" };
+	GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 24);
+	guint i;
+
+	for (i = 0; i < G_N_ELEMENTS(names); i++) {
+		GtkWidget *button = gtk_button_new_with_label(names[i]);
+
+		g_signal_connect(button, "clicked", G_CALLBACK(on_permission_button), window);
+		gtk_box_append(GTK_BOX(box), button);
+	}
+	note_key("none", FALSE);
+	return box;
+}
+
+static GtkWidget *
+make_key_page(GtkWidget *window)
+{
+	static const gchar *const labels[] = { "Seal", "Open", "Open damaged", "Open lost" };
+	GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 24);
+	guint i;
+
+	for (i = 0; i < G_N_ELEMENTS(labels); i++) {
+		GtkWidget *button = gtk_button_new_with_label(labels[i]);
+
+		g_signal_connect(button, "clicked", G_CALLBACK(on_key_button), window);
+		gtk_box_append(GTK_BOX(box), button);
+	}
+	note_key("none", FALSE);
+	return box;
+}
+
 static void
 on_activate(
 	GtkApplication	*app,
@@ -167,6 +312,14 @@ on_activate(
 	if (g_strcmp0(g_getenv("TEST"), "group") == 0) {
 		g_object_unref(g_object_ref_sink(box));
 		box = make_group_page();
+	}
+	if (g_strcmp0(g_getenv("TEST"), "key") == 0) {
+		g_object_unref(g_object_ref_sink(box));
+		box = make_key_page(window);
+	}
+	if (g_strcmp0(g_getenv("TEST"), "permissions") == 0) {
+		g_object_unref(g_object_ref_sink(box));
+		box = make_permission_page(window);
 	}
 	gtk_window_set_child(GTK_WINDOW(window), box);
 	gtk_window_present(GTK_WINDOW(window));

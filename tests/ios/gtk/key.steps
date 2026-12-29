@@ -1,0 +1,34 @@
+# tests/ios/gtk/test-app: a secret behind Face ID, whole, damaged, without its
+# key, and with a face that is not known. The app must be freshly installed: iOS
+# asks once whether it may use Face ID.
+app org.libreios.gtktest
+state-file Library/Application Support/data/share/key.ini
+face known
+env TEST=key
+launch
+expect state.key = none
+wait 1
+touch Seal
+expect state.key = sealed
+touch Open
+wait 2
+# XCTest allows Face ID before this tap, which itself must hit no "Cancel"
+tap 200 700
+wait 1
+face seen
+expect state.key = opened
+expect state.outdated = false
+touch Open damaged
+wait 2
+face seen
+expect state.key = damaged
+touch Open lost
+expect state.key = gone
+touch Open
+wait 2
+face other
+wait 2
+screenshot other
+# "Cancel"
+tap 201 514
+expect state.key = cancelled

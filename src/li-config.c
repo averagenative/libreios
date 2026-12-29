@@ -30,6 +30,7 @@ static const Field fields[] = {
 	{ "app.orientation", G_STRUCT_OFFSET(LiConfig, orientation), FALSE, FALSE },
 	{ "app.windows", G_STRUCT_OFFSET(LiConfig, windows), FALSE, FALSE },
 	{ "app.push", G_STRUCT_OFFSET(LiConfig, push), FALSE, FALSE },
+	{ "app.camera", G_STRUCT_OFFSET(LiConfig, camera), FALSE, FALSE },
 	{ "app.microphone", G_STRUCT_OFFSET(LiConfig, microphone), FALSE, FALSE },
 	{ "app.face_id", G_STRUCT_OFFSET(LiConfig, face_id), FALSE, FALSE },
 	{ "build.system", G_STRUCT_OFFSET(LiConfig, system), FALSE, FALSE },
@@ -361,6 +362,7 @@ li_config_free(LiConfig *config)
 	g_free(config->orientation);
 	g_free(config->windows);
 	g_free(config->push);
+	g_free(config->camera);
 	g_free(config->microphone);
 	g_free(config->face_id);
 	g_free(config->identity);

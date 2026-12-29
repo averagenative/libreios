@@ -3,6 +3,9 @@ app:
   name: GTK test
   id: org.libreios.gtktest
   version: 0.1.0
+  camera: It films nothing.
+  microphone: It records nothing.
+  face_id: It opens the secret of the test.
 kind: gtk
 build:
   system: meson

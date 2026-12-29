@@ -67,6 +67,9 @@ typedef struct {
 	gchar *face_id;		/* nullable: what the program uses Face ID for, a sentence */
 	gchar *identity;	/* nullable: signing, for a device */
 	gchar *profile;		/* nullable: a .mobileprovision */
+	gchar *release_identity;	/* nullable: the same for "libreios release" */
+	gchar *release_profile;
+	gchar *build_number;	/* nullable: tells uploads of one version apart */
 } LiConfig;
 
 GQuark li_config_error_quark(void);

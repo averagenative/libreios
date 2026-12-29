@@ -45,6 +45,12 @@ gchar *li_build(
 	GError		**error
 );
 
+gchar *li_release(
+	LiConfig	*config,
+	const LiPaths	*paths,
+	GError		**error
+);
+
 gboolean li_run(
 	const gchar		*dir,
 	gchar			**env,

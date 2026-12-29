@@ -1,0 +1,58 @@
+#!/bin/sh
+# tests/release: "libreios release" with profiles that this makes itself, so it
+# needs no certificate of Apple. Nothing can install the result.
+set -eu
+cd "$(dirname "$0")/.."
+command=$PWD/build/libreios
+work=$(mktemp -d "${TMPDIR:-/tmp}/libreios-release.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+fail() { echo "FAIL release: $1" >&2; exit 1; }
+
+openssl req -x509 -newkey rsa:2048 -nodes -subj "/CN=libreios test" -days 2 \
+	-keyout "$work/key.pem" -out "$work/cert.pem" 2>/dev/null
+profile() { # NAME GET-TASK-ALLOW EXPIRES
+	cat >"$work/$1.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>ExpirationDate</key><date>$3</date>
+<key>Entitlements</key><dict>
+<key>application-identifier</key><string>TEAM000000.*</string>
+<key>com.apple.developer.team-identifier</key><string>TEAM000000</string>
+<key>keychain-access-groups</key><array><string>TEAM000000.*</string></array>
+<key>get-task-allow</key><$2/>
+</dict></dict></plist>
+EOF
+	openssl smime -sign -nodetach -binary -outform DER -signer "$work/cert.pem" -inkey "$work/key.pem" \
+		-in "$work/$1.plist" -out "$work/$1.mobileprovision" 2>/dev/null
+	cat >"$work/$1.yaml" <<EOF
+app: {name: Release, id: org.libreios.release, version: 1.2.0, build: 7}
+mode: server
+server: {address: "https://example.org"}
+release: {identity: "-", profile: $1.mobileprovision}
+EOF
+}
+refuse() { # NAME WORDS
+	if "$command" release -c "$work/$1.yaml" "$work" >"$work/out" 2>&1; then fail "$1 was accepted"; fi
+	grep -q "$2" "$work/out" || fail "$1: $(cat "$work/out")"
+}
+profile development true 2099-01-01T00:00:00Z
+profile expired false 2020-01-01T00:00:00Z
+profile good false 2099-01-01T00:00:00Z
+refuse development "for development"
+refuse expired "expired"
+
+ipa=$("$command" release -c "$work/good.yaml" "$work" 2>"$work/out") || fail "$(cat "$work/out")"
+[ "$(basename "$ipa")" = org.libreios.release-7.ipa ] || fail "name $ipa"
+mkdir "$work/ipa"
+ditto -x -k "$ipa" "$work/ipa"
+app=$work/ipa/Payload/org.libreios.release.app
+codesign --verify --strict --deep "$app" || fail "signature"
+rights=$(codesign -d --entitlements - --xml "$app" 2>/dev/null)
+get() { plutil -extract "$1" raw "$app/Info.plist"; }
+echo "$rights" | plutil -extract get-task-allow raw - | grep -q false || fail "a debugger may enter"
+echo "$rights" | plutil -extract application-identifier raw - | grep -qx TEAM000000.org.libreios.release || fail "app id"
+[ "$(get CFBundleVersion)" = 7 ] && [ "$(get CFBundleShortVersionString)" = 1.2.0 ] || fail "version"
+[ "$(get DTPlatformName)" = iphoneos ] || fail "no DTPlatformName"
+echo "$(get DTXcode)" | grep -Eq '^[0-9]{4}$' || fail "DTXcode $(get DTXcode)"
+if grep -rqa "PRIVATE KEY" "$work/ipa"; then fail "a key is in the app"; fi
+echo "ok   release"

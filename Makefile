@@ -27,9 +27,10 @@ build/test-wordexp: tests/test-wordexp.c shell/c/compat/wordexp.h Makefile
 	@mkdir -p build
 	$(CC) $(CFLAGS) -o $@ tests/test-wordexp.c $(LIBS)
 
-test: build/test-libreios build/test-wordexp
+test: build/libreios build/test-libreios build/test-wordexp
 	build/test-libreios
 	build/test-wordexp
+	tests/release
 
 # tests that touch apps in a simulator, see tests/ios/README.md
 ui-test: build/libreios

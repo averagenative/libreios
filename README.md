@@ -122,6 +122,24 @@ web:
   LibreDroid's `libredroid-device-key.h`.
 - iOS stops an app in the background, and its program with it.
 
+## A release
+
+`libreios release` makes an `.ipa` for TestFlight and the App Store:
+
+```yaml
+app:
+  build: 7              # optional; each upload of one version needs another
+release:
+  identity: "Apple Distribution"
+  profile: App.mobileprovision
+```
+
+Both come from the developer site of Apple. The private key stays in the
+keychain of the Mac: `identity` is only the name of the certificate. The command
+refuses a development profile, which would let a debugger into the app, and one
+that has expired. Keep a file with your names and profiles out of a public
+repository, and choose it with `-c FILE`.
+
 ## GTK apps
 
 GTK has no backend for iOS, so LibreiOS brings one, for GTK 4.24. The program

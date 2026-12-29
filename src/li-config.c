@@ -42,7 +42,10 @@ static const Field fields[] = {
 	{ "server.address", G_STRUCT_OFFSET(LiConfig, address), FALSE, FALSE },
 	{ "server.prompt", G_STRUCT_OFFSET(LiConfig, prompt), FALSE, FALSE },
 	{ "signing.identity", G_STRUCT_OFFSET(LiConfig, identity), FALSE, FALSE },
-	{ "signing.profile", G_STRUCT_OFFSET(LiConfig, profile), FALSE, TRUE }
+	{ "signing.profile", G_STRUCT_OFFSET(LiConfig, profile), FALSE, TRUE },
+	{ "release.identity", G_STRUCT_OFFSET(LiConfig, release_identity), FALSE, FALSE },
+	{ "release.profile", G_STRUCT_OFFSET(LiConfig, release_profile), FALSE, TRUE },
+	{ "app.build", G_STRUCT_OFFSET(LiConfig, build_number), FALSE, FALSE }
 };
 
 static gboolean
@@ -251,6 +254,11 @@ check(
 		return fail(error, "web.path must start with /");
 	if ((config->identity == NULL) != (config->profile == NULL))
 		return fail(error, "signing needs identity and profile");
+	if ((config->release_identity == NULL) != (config->release_profile == NULL))
+		return fail(error, "release needs identity and profile");
+	if (config->build_number != NULL &&
+	    !g_regex_match_simple("^[0-9]+(\\.[0-9]+){0,2}$", config->build_number, G_REGEX_DOLLAR_ENDONLY, 0))
+		return fail(error, "app.build is \"%s\": use a number", config->build_number);
 	if (config->kind == LI_KIND_GTK) {
 		if (config->has_web)
 			return fail(error, "web is only for kind: web");
@@ -367,5 +375,8 @@ li_config_free(LiConfig *config)
 	g_free(config->face_id);
 	g_free(config->identity);
 	g_free(config->profile);
+	g_free(config->release_identity);
+	g_free(config->release_profile);
+	g_free(config->build_number);
 	g_free(config);
 }

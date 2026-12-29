@@ -151,7 +151,7 @@ li_info_plist(
 	plist_string(text, "CFBundleName", config->name);
 	plist_string(text, "CFBundlePackageType", "APPL");
 	plist_string(text, "CFBundleShortVersionString", config->version);
-	plist_string(text, "CFBundleVersion", config->version);
+	plist_string(text, "CFBundleVersion", config->build_number != NULL ? config->build_number : config->version);
 	plist_string(text, "MinimumOSVersion", MIN_IOS);
 	g_string_append_printf(text, "\t<key>CFBundleSupportedPlatforms</key><array><string>%s</string></array>\n",
 		found->platform);
@@ -908,6 +908,100 @@ add_icons(
 	return ok;
 }
 
+/* What Xcode writes about itself; the App Store refuses an app without it. */
+static gboolean
+add_tools(
+	const Target	*target,
+	const gchar	*app,
+	GError		**error
+)
+{
+	static const gchar script[] =
+		"set -e; sdk=$1 plist=$2\n"
+		"version=$(xcrun --sdk $sdk --show-sdk-version) build=$(xcrun --sdk $sdk --show-sdk-build-version)\n"
+		"xcode=$(xcodebuild -version)\n"
+		"number=$(echo \"$xcode\" | awk 'NR == 1 { split($2, v, \".\"); printf \"%02d%d%d\", v[1], v[2], v[3] }')\n"
+		"put() { plutil -replace $1 -string \"$2\" \"$plist\"; }\n"
+		"put BuildMachineOSBuild $(sw_vers -buildVersion)\n"
+		"put DTCompiler com.apple.compilers.llvm.clang.1_0\n"
+		"put DTPlatformName $sdk\nput DTPlatformVersion $version\nput DTPlatformBuild $build\n"
+		"put DTSDKName $sdk$version\nput DTSDKBuild $build\n"
+		"put DTXcode $number\nput DTXcodeBuild $(echo \"$xcode\" | awk 'NR == 2 { print $3 }')\n";
+	gchar *plist = g_build_filename(app, "Info.plist", NULL);
+	gboolean ok = li_run(NULL, NULL, error, "/bin/sh", "-c", script, "sh", target->sdk, plist, NULL);
+
+	g_free(plist);
+	return ok;
+}
+
+/* Whether PROFILE is one for distribution that is still valid. A development
+ * profile lets a debugger into the app. */
+static gboolean
+check_release_profile(
+	const gchar	*profile,
+	GError		**error
+)
+{
+	static const gchar script[] =
+		"plist=$(security cms -D -i \"$1\") || { echo unreadable; exit 0; }\n"
+		"get() { echo \"$plist\" | plutil -extract \"$1\" raw -o - - 2>/dev/null; }\n"
+		"[ \"$(get Entitlements.get-task-allow)\" != true ] || { echo development; exit 0; }\n"
+		"[ \"$(get ExpirationDate)\" \\> \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\" ] || echo expired\n";
+	gchar *argv[] = { (gchar *)"/bin/sh", (gchar *)"-c", (gchar *)script, (gchar *)"sh", (gchar *)profile, NULL };
+	gchar *problem = NULL;
+	gboolean ok;
+
+	if (!run_argv(NULL, NULL, argv, &problem, error))
+		return FALSE;
+	ok = g_strstrip(problem)[0] == '\0';
+	if (!ok)
+		g_set_error(error, LI_CONFIG_ERROR, LI_CONFIG_ERROR_INVALID, "release.profile is %s: %s",
+			g_str_equal(problem, "development") ? "for development, not for distribution" : problem, profile);
+	g_free(problem);
+	return ok;
+}
+
+/* Returns: (nullable): the path of the .ipa; free it with g_free() */
+gchar *
+li_release(
+	LiConfig	*config,
+	const LiPaths	*paths,
+	GError		**error
+)
+{
+	gchar *app, *ipa, *payload;
+	gboolean ok;
+
+	if (config->release_identity == NULL) {
+		g_set_error_literal(error, LI_CONFIG_ERROR, LI_CONFIG_ERROR_INVALID,
+			"a release needs release.identity and release.profile");
+		return NULL;
+	}
+	if (!check_release_profile(config->release_profile, error))
+		return NULL;
+	g_free(config->identity);
+	g_free(config->profile);
+	config->identity = g_strdup(config->release_identity);
+	config->profile = g_strdup(config->release_profile);
+	app = li_build(config, paths, error);
+	if (app == NULL)
+		return NULL;
+
+	ipa = g_strdup_printf("%s/%s-%s.ipa", paths->work, config->id,
+		config->build_number != NULL ? config->build_number : config->version);
+	payload = g_build_filename(paths->work, "release", "Payload", NULL);
+	ok = li_run(NULL, NULL, error, "/usr/bin/codesign", "--verify", "--strict", "--deep", app, NULL) &&
+		li_run(NULL, NULL, error, "/bin/rm", "-rf", payload, ipa, NULL);
+	g_mkdir_with_parents(payload, 0755);
+	ok = ok && li_run(NULL, NULL, error, "/bin/cp", "-R", app, payload, NULL) &&
+		li_run(NULL, NULL, error, "/usr/bin/ditto", "-c", "-k", "--norsrc", "--keepParent", payload, ipa, NULL);
+	g_free(payload);
+	g_free(app);
+	if (!ok)
+		g_clear_pointer(&ipa, g_free);
+	return ipa;
+}
+
 /* Returns: (nullable): the path of the .app; free it with g_free() */
 gchar *
 li_build(
@@ -958,6 +1052,8 @@ li_build(
 			add_languages(config, paths, target, assets, error);
 	if (ok && config->icon != NULL)
 		ok = add_icon(config, paths, target, app, error);
+	if (ok && g_str_equal(target->sdk, "iphoneos"))
+		ok = add_tools(target, app, error);
 	ok = ok && sign(config, paths, target, app, error);
 	g_free(assets);
 	g_free(executable);

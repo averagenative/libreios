@@ -106,6 +106,8 @@ test_refused(void)
 		{ APP "mode: local\nbuild: {system: make, target: ../x}\nweb: {port: 8000}\n", "path in the build" },
 		{ APP "mode: local\nbuild: {system: make, target: x}\nweb: {port: 80}\n", "1024" },
 		{ APP "mode: server\nsigning: {identity: me}\n", "identity and profile" },
+		{ APP "mode: server\nrelease: {identity: me}\n", "release needs identity and profile" },
+		{ "app: {name: B, id: org.x.b, version: 1.0.0, build: one}\nmode: server\n", "app.build" },
 		{ "app: {name: A, id: 'a b.c', version: 1.0.0}\nmode: server\n", "app.id" },
 		{ "app: {name: A, id: a.b, version: '1'}\nmode: server\n", "app.version" },
 		{ APP "kind: qt\n", "web or gtk" },

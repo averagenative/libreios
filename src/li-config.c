@@ -336,15 +336,19 @@ li_config_load(
 	gchar *data;
 	gsize length;
 	gchar *base_dir;
+	gchar *full;
 	LiConfig *config;
 
 	if (!g_file_get_contents(path, &data, &length, error))
 		return NULL;
-	base_dir = g_path_get_dirname(path);
+	/* "-c other.yaml": the paths in it need the whole one */
+	full = g_canonicalize_filename(path, NULL);
+	base_dir = g_path_get_dirname(full);
 	config = li_config_load_from_data(data, length, base_dir, error);
 	if (config == NULL)
 		g_prefix_error(error, "%s: ", path);
 	g_free(base_dir);
+	g_free(full);
 	g_free(data);
 	return config;
 }

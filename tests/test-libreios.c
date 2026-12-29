@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
+#include <glib/gstdio.h>
 #include "li-build.h"
 
 #include <string.h>
@@ -32,6 +33,35 @@ test_local(void)
 	g_assert_cmpstr(g_ptr_array_index(config->assets, 0), ==, "/base/data");
 	g_assert_cmpstr(config->path, ==, "/");
 	li_config_free(config);
+}
+
+/* a file named without its folder, as in "-c other.yaml" */
+static void
+test_plain_name(void)
+{
+	GError *error = NULL;
+	LiConfig *config;
+	gchar *folder = g_dir_make_tmp("libreios-XXXXXX", &error);
+	gchar *before = g_get_current_dir();
+	gchar *here;
+	gchar *data;
+
+	g_assert_no_error(error);
+	g_assert_cmpint(g_chdir(folder), ==, 0);
+	here = g_get_current_dir();
+	data = g_build_filename(here, "data", NULL);
+	g_assert_true(g_file_set_contents("other.yaml", LOCAL "assets: [data]\n", -1, &error));
+	config = li_config_load("other.yaml", &error);
+	g_assert_no_error(error);
+	g_assert_cmpstr(g_ptr_array_index(config->assets, 0), ==, data);
+	li_config_free(config);
+	g_remove("other.yaml");
+	g_assert_cmpint(g_chdir(before), ==, 0);
+	g_rmdir(folder);
+	g_free(data);
+	g_free(here);
+	g_free(before);
+	g_free(folder);
 }
 
 static void
@@ -191,6 +221,7 @@ main(
 	g_test_add_func("/config/kind", test_kind);
 	g_test_add_func("/config/orientation", test_orientation);
 	g_test_add_func("/config/refused", test_refused);
+	g_test_add_func("/config/plain-name", test_plain_name);
 	g_test_add_func("/plists", test_plists);
 	return g_test_run();
 }

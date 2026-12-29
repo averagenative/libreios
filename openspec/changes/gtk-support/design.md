@@ -438,3 +438,19 @@ All in the simulator; the phone is still to do.
 - Not done: dragging selected text, as a hold opens the menu there; tabs of a
   notebook into another window; the drag icon that a program makes out of
   widgets (iOS shows the paintable of the source, or the widget itself).
+
+## Results: printing
+
+- The dialog of iOS wants finished pages, and asks for the printer, the copies
+  and the pages itself. So GTK draws all pages into a PDF first and asks nothing
+  before; a `begin-print` handler sees the default paper, not the choice of the
+  user. iOS fits the pages to the paper that is chosen.
+- `gtk_print_dialog_setup()` returns the default settings without a question.
+- The default paper is Letter or A4, as the region of the phone says. The locale
+  of the C library does not tell it.
+- Printing without a dialog shows the dialog too: iOS has no other way without a
+  printer that was chosen before.
+- Saving the PDF with the share button counts as printed.
+- UIKit calls back from within the poll of GLib's loop. Code that waits with
+  `g_main_context_iteration()` has to be woken with `g_main_context_wakeup()`.
+- Checked by saving two pages as a PDF. Not tried with a printer.

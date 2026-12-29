@@ -6,6 +6,7 @@
 /* main.c - a GTK program with one of each thing that a phone app needs. It
  * writes what happened to state.ini in its data directory, for the tests. */
 
+#include <cairo-pdf.h>
 #include <glib/gi18n.h>
 #include <gtk/gtk.h>
 #ifdef HAVE_RECORD
@@ -816,6 +817,121 @@ on_record(
 }
 #endif
 
+static void
+draw_page(
+	GtkPrintOperation	*print,
+	GtkPrintContext		*context,
+	gint			 page,
+	gpointer		 data
+)
+{
+	cairo_t *cr = gtk_print_context_get_cairo_context(context);
+	gchar *text = g_strdup_printf("Page %d of the demo", page + 1);
+	PangoLayout *layout = gtk_print_context_create_pango_layout(context);
+
+	(void)print;
+	(void)data;
+	pango_layout_set_text(layout, text, -1);
+	cairo_move_to(cr, 40, 40);
+	pango_cairo_show_layout(cr, layout);
+	cairo_rectangle(cr, 40, 100, gtk_print_context_get_width(context) - 80, 100);
+	cairo_stroke(cr);
+	g_object_unref(layout);
+	g_free(text);
+}
+
+/* Two pages, with the dialog of iOS */
+static void
+on_print(
+	GSimpleAction	*action,
+	GVariant	*parameter,
+	gpointer	 app
+)
+{
+	GtkPrintOperation *print = gtk_print_operation_new();
+	GtkPrintOperationResult result;
+
+	(void)action;
+	(void)parameter;
+	gtk_print_operation_set_n_pages(print, 2);
+	gtk_print_operation_set_job_name(print, "Demo pages");
+	g_signal_connect(print, "draw-page", G_CALLBACK(draw_page), NULL);
+	note("print", "asking");
+	result = gtk_print_operation_run(print, GTK_PRINT_OPERATION_ACTION_PRINT_DIALOG,
+		gtk_application_get_active_window(app), NULL);
+	note("print", result == GTK_PRINT_OPERATION_RESULT_APPLY ? "printed" :
+		result == GTK_PRINT_OPERATION_RESULT_CANCEL ? "cancelled" : "failed");
+	g_object_unref(print);
+}
+
+static void
+on_print_closed(
+	GObject		*stream,
+	GAsyncResult	*result,
+	gpointer	 data
+)
+{
+	GError *error = NULL;
+
+	(void)data;
+	g_output_stream_close_finish(G_OUTPUT_STREAM(stream), result, &error);
+	note("print-stream", error == NULL ? "printed" :
+		g_error_matches(error, GTK_DIALOG_ERROR, GTK_DIALOG_ERROR_DISMISSED) ? "cancelled" : error->message);
+	g_clear_error(&error);
+}
+
+static cairo_status_t
+write_page(
+	void			*stream,
+	const unsigned char	*bytes,
+	unsigned int		 length
+)
+{
+	return g_output_stream_write_all(stream, bytes, length, NULL, NULL, NULL) ?
+		CAIRO_STATUS_SUCCESS : CAIRO_STATUS_WRITE_ERROR;
+}
+
+static void
+on_print_stream(
+	GObject		*dialog,
+	GAsyncResult	*result,
+	gpointer	 data
+)
+{
+	GOutputStream *stream = gtk_print_dialog_print_finish(GTK_PRINT_DIALOG(dialog), result, NULL);
+	cairo_surface_t *surface;
+	cairo_t *cr;
+
+	(void)data;
+	if (stream == NULL)
+		return;
+	surface = cairo_pdf_surface_create_for_stream(write_page, stream, 595, 842);
+	cr = cairo_create(surface);
+	cairo_arc(cr, 300, 300, 100, 0, 2 * G_PI);
+	cairo_fill(cr);
+	cairo_destroy(cr);
+	cairo_surface_destroy(surface);
+	g_output_stream_close_async(stream, G_PRIORITY_DEFAULT, NULL, on_print_closed, NULL);
+	g_object_unref(stream);
+}
+
+/* A PDF that the program makes itself */
+static void
+on_print_pdf(
+	GSimpleAction	*action,
+	GVariant	*parameter,
+	gpointer	 app
+)
+{
+	GtkPrintDialog *dialog = gtk_print_dialog_new();
+
+	(void)action;
+	(void)parameter;
+	gtk_print_dialog_print(dialog, gtk_application_get_active_window(app), NULL, NULL,
+		on_print_stream, NULL);
+	g_object_unref(dialog);
+}
+
 /* What a program offers to be dragged: "Text" or "File" */
 static GdkContentProvider *
 on_drag(
@@ -1049,6 +1165,8 @@ on_activate(
 	g_menu_append(menu, "Record", "app.record");
 #endif
 	g_menu_append(menu, "Drag and drop", "app.drag");
+	g_menu_append(menu, "Print pages", "app.print");
+	g_menu_append(menu, "Print a PDF", "app.print-pdf");
 	gtk_menu_button_set_icon_name(GTK_MENU_BUTTON(menu_button), "open-menu-symbolic");
 	/* VoiceOver reads it, as there is no text */
 	gtk_widget_set_tooltip_text(menu_button, "Menu");
@@ -1141,6 +1259,8 @@ main(
 #ifdef HAVE_RECORD
 		{ "record", on_record, NULL, NULL, NULL, { 0 } },
 #endif
+		{ "print", on_print, NULL, NULL, NULL, { 0 } },
+		{ "print-pdf", on_print_pdf, NULL, NULL, NULL, { 0 } },
 		{ "drag", on_drag_page, NULL, NULL, NULL, { 0 } },
 		{ "shortcut", on_shortcut, NULL, NULL, NULL, { 0 } },
 		{ "form", on_form, NULL, NULL, NULL, { 0 } },

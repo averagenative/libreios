@@ -137,6 +137,7 @@ What works, tested in the simulator:
 - links, and `GtkFileLauncher`, which shows the file with a button to share it
 - selecting with two taps or by holding, and cut, copy and paste from the menu of
   iOS, also of pictures and files, to and from other apps
+- `GtkPrintOperation` and `GtkPrintDialog`, with the print dialog of iOS
 - drag and drop, in a program and to and from other apps: hold a `GtkDragSource`
   until it lifts
 - `GtkVideo` and `GtkMediaFile`, for what iOS can play, as H.264 with AAC

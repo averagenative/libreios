@@ -1452,6 +1452,79 @@
  
        gsk_render_node_unref (root);
  
+--- a/gtk/gtkprintdialog.c
++++ b/gtk/gtkprintdialog.c
+@@ -20,6 +20,9 @@
+ #include "config.h"
+ 
+ #include "gtkprintdialog.h"
++#ifdef GDK_WINDOWING_IOS
++#include "gtkprintios-private.h"
++#endif
+ 
+ #include "gtkwindowprivate.h"
+ #include "gtkdialogerror.h"
+@@ -1490,6 +1493,23 @@
+   g_task_set_check_cancellable (task, FALSE);
+   g_task_set_source_tag (task, gtk_print_dialog_setup);
+ 
++#ifdef GDK_WINDOWING_IOS
++  {
++    /* the dialog of iOS asks at the end, about finished pages */
++    GtkPrintSetup *setup = gtk_print_setup_new ();
++    GtkPrintSettings *settings = self->print_settings ? g_object_ref (self->print_settings) : gtk_print_settings_new ();
++    GtkPageSetup *page_setup = self->page_setup ? g_object_ref (self->page_setup) : gtk_page_setup_new ();
++
++    gtk_print_setup_set_print_settings (setup, settings);
++    gtk_print_setup_set_page_setup (setup, page_setup);
++    g_object_unref (settings);
++    g_object_unref (page_setup);
++    g_task_return_pointer (task, setup, (GDestroyNotify) gtk_print_setup_unref);
++    g_object_unref (task);
++    return;
++  }
++#endif
++
+ #ifdef HAVE_GIO_UNIX
+   if (cancellable)
+     g_signal_connect (cancellable, "cancelled", G_CALLBACK (cancelled_cb), task);
+@@ -1606,6 +1626,12 @@
+   g_task_set_check_cancellable (task, FALSE);
+   g_task_set_source_tag (task, gtk_print_dialog_print);
+ 
++#ifdef GDK_WINDOWING_IOS
++  g_task_return_pointer (task, gtk_ios_print_stream_new (self->title), g_object_unref);
++  g_object_unref (task);
++  return;
++#endif
++
+ #ifdef HAVE_GIO_UNIX
+   ptd = print_task_data_new ();
+   ptd->token = setup ? setup->token : 0;
+@@ -1749,6 +1775,23 @@
+   task = g_task_new (self, cancellable, callback, user_data);
+   g_task_set_check_cancellable (task, FALSE);
+   g_task_set_source_tag (task, gtk_print_dialog_print_file);
++
++#ifdef GDK_WINDOWING_IOS
++  {
++    GError *problem = NULL;
++    GBytes *pdf = g_file_load_bytes (file, cancellable, NULL, &problem);
++
++    if (pdf != NULL)
++      gtk_ios_print (pdf, self->title, task);
++    else
++      {
++        g_task_return_error (task, problem);
++        g_object_unref (task);
++      }
++    g_clear_pointer (&pdf, g_bytes_unref);
++    return;
++  }
++#endif
+ 
+ #ifdef HAVE_GIO_UNIX
+   ptd = print_task_data_new ();
 --- a/gtk/gtkprivate.c
 +++ b/gtk/gtkprivate.c
 @@ -33,7 +33,7 @@
@@ -1921,7 +1994,7 @@
  endif
  
 +if ios_enabled
-+  gtk_sources += files('gtkfilechoosernativeios.c', 'gtkimcontextios.c', 'gtkios.c', 'gtkiosmediafile.c')
++  gtk_sources += files('gtkfilechoosernativeios.c', 'gtkimcontextios.c', 'gtkios.c', 'gtkiosmediafile.c', 'gtkprintios.c')
 +  gtk_cargs += ['-xobjective-c', '-fobjc-arc']
 +  gtk_deps += [dependency('appleframeworks', modules: ['AVFoundation', 'CoreMedia', 'CoreVideo', 'Foundation', 'PhotosUI', 'QuartzCore', 'UIKit', 'UniformTypeIdentifiers'])]
 +endif
@@ -1969,6 +2042,83 @@
  
  gtk_dep_sources = [gtkconfig, gtkversion, gtktypebuiltins_h]
  
+--- a/gtk/print/gtkpapersize.c
++++ b/gtk/print/gtkpapersize.c
+@@ -31,6 +31,9 @@
+ #include "gtkpapersize.h"
+ #include "gtkprintutilsprivate.h"
+ #include "gtkprintoperation.h"  /* for GtkPrintError */
++#ifdef GDK_WINDOWING_IOS
++#include "gtkprintios-private.h"
++#endif
+ 
+ /* _gtk_load_custom_papers() only on Unix so far  */
+ #ifdef G_OS_UNIX
+@@ -770,6 +773,10 @@
+ {
+   char *locale, *freeme = NULL;
+   const char *paper_size;
++
++#ifdef GDK_WINDOWING_IOS
++  return gtk_ios_get_paper_name ();
++#endif
+ 
+ #if defined(HAVE__NL_PAPER_HEIGHT) && defined(HAVE__NL_PAPER_WIDTH)
+   {
+--- a/gtk/print/gtkprintoperation-unix.c
++++ b/gtk/print/gtkprintoperation-unix.c
+@@ -35,6 +35,9 @@
+ 
+ #include "gtkprintoperation-private.h"
+ #include "gtkprintoperation-portal.h"
++#ifdef GDK_WINDOWING_IOS
++#include "gtkprintios-private.h"
++#endif
+ 
+ #include <cairo.h>
+ #ifdef CAIRO_HAS_PDF_SURFACE
+@@ -1300,6 +1303,12 @@
+ {
+   GdkDisplay *display;
+ 
++#ifdef GDK_WINDOWING_IOS
++  gtk_ios_print_operation_start (op);
++  *do_print = TRUE;
++  return GTK_PRINT_OPERATION_RESULT_APPLY;
++#endif
++
+   if (parent)
+     display = gtk_widget_get_display (GTK_WIDGET (parent));
+   else
+@@ -1319,6 +1328,12 @@
+ {
+   GdkDisplay *display;
+ 
++#ifdef GDK_WINDOWING_IOS
++  gtk_ios_print_operation_start (op);
++  print_cb (op, parent, TRUE, GTK_PRINT_OPERATION_RESULT_APPLY);
++  return;
++#endif
++
+   if (parent)
+     display = gtk_widget_get_display (GTK_WIDGET (parent));
+   else
+@@ -1337,6 +1352,15 @@
+                                                       const char        *filename)
+ {
+   GdkDisplay *display;
++
++#ifdef GDK_WINDOWING_IOS
++  char *uri = g_filename_to_uri (filename, NULL, NULL);
++
++  cairo_surface_destroy (surface);
++  gtk_ios_show_uri (uri, g_task_new (op, NULL, NULL, NULL));
++  g_free (uri);
++  return;
++#endif
+ 
+   if (parent)
+     display = gtk_widget_get_display (GTK_WIDGET (parent));
 --- a/meson.build
 +++ b/meson.build
 @@ -118,6 +118,7 @@

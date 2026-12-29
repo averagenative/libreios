@@ -70,7 +70,7 @@ once and not twice, `wait 1` before `expect state.clicks = 1`.
 - `probe.m`: an app that writes down each touch and key, to test the runner
 - `hello.steps`: for `examples/hello`; the other `.steps` use the probe
 - `gtk/`: for `examples/gtk-demo`, with places for an iPhone 16 Pro;
-  `files.steps` needs an empty "On My iPhone"
+  `files.steps` and `print.steps` need an empty "On My iPhone"
 - `broken/`: must fail; `make ui-test` checks that it does
 
 ## Two apps

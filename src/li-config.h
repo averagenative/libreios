@@ -69,6 +69,7 @@ typedef struct {
 	gchar *profile;		/* nullable: a .mobileprovision */
 	gchar *release_identity;	/* nullable: the same for "libreios release" */
 	gchar *release_profile;
+	gchar *privacy;		/* nullable: a PrivacyInfo.xcprivacy, instead of ours */
 	gchar *build_number;	/* nullable: tells uploads of one version apart */
 } LiConfig;
 

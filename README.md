@@ -140,6 +140,28 @@ refuses a development profile, which would let a debugger into the app, and one
 that has expired. Keep a file with your names and profiles out of a public
 repository, and choose it with `-c FILE`.
 
+Send the `.ipa` with Apple's app Transporter, after you made the app in App
+Store Connect. TestFlight then gives it to testers.
+
+**Privacy.** Apple wants a [reason](https://developer.apple.com/documentation/bundleresources/describing-use-of-required-reason-api)
+for some functions. LibreiOS writes a `PrivacyInfo.xcprivacy` with those of its
+libraries and shell: dates of files, timers, and settings. It says that the app
+collects nothing. When yours does, or when `libreios release` tells you that the
+program can ask for the free space of the disk, copy the file out of the app, add
+what is true for your program, and name it in `app.privacy`.
+
+**Licences.** This is no legal advice.
+
+- LibreiOS is under the AGPL, and its shell is a part of each app. The AGPL
+  allows no further restrictions, and the terms of the App Store have some: see
+  what the FSF said [about GNU Go](https://www.fsf.org/news/2010-05-app-store-compliance).
+  Ask every copyright holder for a written permission, an "additional
+  permission" of section 7 of the licence, before you publish: those of your
+  program, of LibreiOS and of LibreDroid.
+- GTK, GLib and others are under the LGPL and linked into the app. Offer the
+  source, and what somebody needs to link the program with a changed library.
+- To run a program only on your own phone is no distribution.
+
 ## GTK apps
 
 GTK has no backend for iOS, so LibreiOS brings one, for GTK 4.24. The program

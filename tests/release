@@ -54,5 +54,7 @@ echo "$rights" | plutil -extract application-identifier raw - | grep -qx TEAM000
 [ "$(get CFBundleVersion)" = 7 ] && [ "$(get CFBundleShortVersionString)" = 1.2.0 ] || fail "version"
 [ "$(get DTPlatformName)" = iphoneos ] || fail "no DTPlatformName"
 echo "$(get DTXcode)" | grep -Eq '^[0-9]{4}$' || fail "DTXcode $(get DTXcode)"
+plutil -extract NSPrivacyAccessedAPITypes.0.NSPrivacyAccessedAPITypeReasons.0 raw "$app/PrivacyInfo.xcprivacy" |
+	grep -qx C617.1 || fail "privacy manifest"
 if grep -rqa "PRIVATE KEY" "$work/ipa"; then fail "a key is in the app"; fi
 echo "ok   release"

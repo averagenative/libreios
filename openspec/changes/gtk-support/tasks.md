@@ -102,5 +102,5 @@ version. "Sim" is the simulator; "phone" is a real iPhone.
 - [ ] 13.3 Try 13.2 on the phone: Face ID, the passcode instead, and a phone where the passcode was removed
 - [x] 13.4 `libreios_request_permission_async()`, as in LibreDroid, for the camera and the microphone; its sentence for iOS, `app.camera` or `app.microphone`, is what declares one, so there is no list `permissions`; check allow, refuse, and a name that the file does not have
 - [ ] 13.5 `libreios release` and a `release` section (done and tested with a stand-in profile; a real one is left): an `.ipa` signed for distribution, without debug entitlements; passwords and keys stay out of the project file and the log (needs the owner's distribution certificate)
-- [ ] 13.6 A documented way to publish: App Store Connect or TestFlight, with the privacy manifest that Apple asks for, and what the licences of the app and its libraries (AGPL, LGPL) mean for the App Store
+- [x] 13.6 A documented way to publish: App Store Connect or TestFlight, with the privacy manifest that Apple asks for, and what the licences of the app and its libraries (AGPL, LGPL) mean for the App Store
 - [ ] 13.7 GStreamer, libdex and libpq: add each one when a program needs it, not before

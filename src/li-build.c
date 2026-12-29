@@ -210,6 +210,34 @@ li_info_plist(
 	return plist_end(text);
 }
 
+/* What Apple wants to know of every app: here only why the libraries and the
+ * shell call some functions. What a program collects, its author must say. */
+gchar *
+li_privacy_manifest(void)
+{
+	static const gchar *const reasons[][2] = {
+		/* files of the app, and those that the person picked */
+		{ "FileTimestamp", "<string>C617.1</string><string>3B52.1</string>" },
+		/* timers, and the time between two events */
+		{ "SystemBootTime", "<string>35F9.1</string>" },
+		/* settings of the app itself */
+		{ "UserDefaults", "<string>CA92.1</string>" }
+	};
+	GString *text = plist_new();
+	guint i;
+
+	g_string_append(text, "\t<key>NSPrivacyTracking</key><false/>\n"
+		"\t<key>NSPrivacyTrackingDomains</key><array/>\n"
+		"\t<key>NSPrivacyCollectedDataTypes</key><array/>\n"
+		"\t<key>NSPrivacyAccessedAPITypes</key><array>\n");
+	for (i = 0; i < G_N_ELEMENTS(reasons); i++)
+		g_string_append_printf(text, "\t\t<dict><key>NSPrivacyAccessedAPIType</key>"
+			"<string>NSPrivacyAccessedAPICategory%s</string>"
+			"<key>NSPrivacyAccessedAPITypeReasons</key><array>%s</array></dict>\n", reasons[i][0], reasons[i][1]);
+	g_string_append(text, "\t</array>\n");
+	return plist_end(text);
+}
+
 gchar *
 li_settings_plist(const LiConfig *config)
 {
@@ -908,6 +936,39 @@ add_icons(
 	return ok;
 }
 
+static gboolean
+copy_as(
+	const gchar	*file,
+	const gchar	*dir,
+	const gchar	*name,
+	GError		**error
+)
+{
+	gchar *path = g_build_filename(dir, name, NULL);
+	gboolean ok = li_run(NULL, NULL, error, "/bin/cp", file, path, NULL);
+
+	g_free(path);
+	return ok;
+}
+
+/* Apple refuses an app that can ask for the free space of the disk and does not
+ * say why. GLib can, for a program that wants it, and only its author knows. */
+static void
+warn_disk_space(const gchar *app)
+{
+	static const gchar script[] =
+		"program=$1/Frameworks/Program.framework/Program\n"
+		"[ -f \"$program\" ] && xcrun nm -u \"$program\" | grep -Eq '^_f?statv?fs$' &&\n"
+		"! grep -q NSPrivacyAccessedAPICategoryDiskSpace \"$1/PrivacyInfo.xcprivacy\" && echo missing || true\n";
+	gchar *argv[] = { (gchar *)"/bin/sh", (gchar *)"-c", (gchar *)script, (gchar *)"sh", (gchar *)app, NULL };
+	gchar *found = NULL;
+
+	if (run_argv(NULL, NULL, argv, &found, NULL) && strstr(found, "missing") != NULL)
+		g_printerr("libreios: the program can ask for the free space of the disk, and the App Store wants\n"
+			"a reason: see \"A release\" in README.md about app.privacy\n");
+	g_free(found);
+}
+
 /* What Xcode writes about itself; the App Store refuses an app without it. */
 static gboolean
 add_tools(
@@ -987,6 +1048,7 @@ li_release(
 	if (app == NULL)
 		return NULL;
 
+	warn_disk_space(app);
 	ipa = g_strdup_printf("%s/%s-%s.ipa", paths->work, config->id,
 		config->build_number != NULL ? config->build_number : config->version);
 	payload = g_build_filename(paths->work, "release", "Payload", NULL);
@@ -1039,6 +1101,9 @@ li_build(
 	}
 	ok = ok && write_file(app, "Info.plist", li_info_plist(config, target->target), error) &&
 		write_file(app, "libreios.plist", li_settings_plist(config), error) &&
+		(config->privacy != NULL ?
+			copy_as(config->privacy, app, "PrivacyInfo.xcprivacy", error) :
+			write_file(app, "PrivacyInfo.xcprivacy", li_privacy_manifest(), error)) &&
 		write_simulator_rights(config, paths, error) &&
 		compile_shell(config, paths, target, executable, error);
 	if (ok && config->assets->len > 0)

@@ -45,6 +45,7 @@ static const Field fields[] = {
 	{ "signing.profile", G_STRUCT_OFFSET(LiConfig, profile), FALSE, TRUE },
 	{ "release.identity", G_STRUCT_OFFSET(LiConfig, release_identity), FALSE, FALSE },
 	{ "release.profile", G_STRUCT_OFFSET(LiConfig, release_profile), FALSE, TRUE },
+	{ "app.privacy", G_STRUCT_OFFSET(LiConfig, privacy), FALSE, TRUE },
 	{ "app.build", G_STRUCT_OFFSET(LiConfig, build_number), FALSE, FALSE }
 };
 
@@ -377,6 +378,7 @@ li_config_free(LiConfig *config)
 	g_free(config->profile);
 	g_free(config->release_identity);
 	g_free(config->release_profile);
+	g_free(config->privacy);
 	g_free(config->build_number);
 	g_free(config);
 }

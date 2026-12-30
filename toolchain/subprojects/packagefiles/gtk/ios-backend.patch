@@ -1424,6 +1424,20 @@
 +
  G_END_DECLS
  
+--- a/gtk/gtkrenderlayout.c
++++ b/gtk/gtkrenderlayout.c
+@@ -270,6 +270,11 @@
+       else
+         offset = stem_width - stem_width / 2;
+ 
++#ifdef GDK_WINDOWING_IOS
++      /* wider than elsewhere: it stands beside the letter, not on it */
++      offset = direction == PANGO_DIRECTION_LTR ? 0 : stem_width;
++#endif
++
+       gtk_snapshot_add_color (snapshot,
+                               &color,
+                               &GRAPHENE_RECT_INIT (- offset, 0, stem_width, height));
 --- a/gtk/gtksettings.c
 +++ b/gtk/gtksettings.c
 @@ -1254,7 +1254,12 @@
@@ -1432,7 +1446,7 @@
  #endif
 +#ifdef GDK_WINDOWING_IOS
 +    /* a cursor as wide as in other apps */
-+    settings = g_object_new (GTK_TYPE_SETTINGS, "gtk-cursor-aspect-ratio", 0.1, NULL);
++    settings = g_object_new (GTK_TYPE_SETTINGS, "gtk-cursor-aspect-ratio", 0.06, NULL);
 +#else
      settings = g_object_new (GTK_TYPE_SETTINGS, NULL);
 +#endif

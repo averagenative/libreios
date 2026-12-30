@@ -397,6 +397,28 @@ is_newer(
 	return g_stat(file, &a) == 0 && g_stat(than, &b) == 0 && a.st_mtime > b.st_mtime;
 }
 
+/* Rust writes the paths of its sources into the program, for its messages, and
+ * with them the name of who built it.  Flags that are set already stay alone:
+ * cargo takes one list only. */
+static gchar **
+hide_rust_paths(
+	gchar		**env,
+	const gchar	*source
+)
+{
+	const gchar *cargo = g_environ_getenv(env, "CARGO_HOME");
+	gchar *home = cargo != NULL ? g_strdup(cargo) : g_build_filename(g_get_home_dir(), ".cargo", NULL);
+
+	if (g_environ_getenv(env, "RUSTFLAGS") == NULL && g_environ_getenv(env, "CARGO_ENCODED_RUSTFLAGS") == NULL) {
+		gchar *flags = g_strdup_printf("--remap-path-prefix=%s=cargo\x1f--remap-path-prefix=%s=src", home, source);
+
+		env = g_environ_setenv(env, "CARGO_ENCODED_RUSTFLAGS", flags, TRUE);
+		g_free(flags);
+	}
+	g_free(home);
+	return env;
+}
+
 static gchar *
 build_make(
 	const LiConfig	*config,
@@ -422,6 +444,7 @@ build_make(
 	env = g_environ_setenv(env, "PKG_CONFIG_LIBDIR", libdir, TRUE);
 	env = g_environ_unsetenv(env, "PKG_CONFIG_PATH");
 	env = g_environ_setenv(env, "CARGO_BUILD_TARGET", target->cargo, TRUE);
+	env = hide_rust_paths(env, copy);
 	env = g_environ_setenv(env, "IPHONEOS_DEPLOYMENT_TARGET", MIN_IOS, TRUE);
 
 	g_ptr_array_add(argv, make != NULL ? make : g_strdup("make"));

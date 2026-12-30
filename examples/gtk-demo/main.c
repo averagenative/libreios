@@ -1530,6 +1530,21 @@ on_suspended(
 	note_clock();
 }
 
+/* two fingers, anywhere */
+static void
+on_pinch(
+	GtkGestureZoom	*gesture,
+	double		 scale,
+	gpointer	 user_data
+)
+{
+	char value[G_ASCII_DTOSTR_BUF_SIZE];
+
+	(void)gesture;
+	(void)user_data;
+	note("pinch", g_ascii_formatd(value, sizeof value, "%.2f", scale));
+}
+
 static void
 on_activate(
 	GtkApplication	*app,
@@ -1537,6 +1552,7 @@ on_activate(
 )
 {
 	GtkWidget *window = gtk_application_window_new(app);
+	GtkGesture *pinch;
 	GtkWidget *header = gtk_header_bar_new();
 	GtkWidget *menu_button = gtk_menu_button_new();
 	GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 12);
@@ -1621,6 +1637,10 @@ on_activate(
 	gtk_window_set_title(GTK_WINDOW(window), "GTK demo");
 	gtk_window_set_titlebar(GTK_WINDOW(window), header);
 	gtk_window_set_child(GTK_WINDOW(window), box);
+	pinch = gtk_gesture_zoom_new();
+	gtk_event_controller_set_propagation_phase(GTK_EVENT_CONTROLLER(pinch), GTK_PHASE_CAPTURE);
+	g_signal_connect(pinch, "scale-changed", G_CALLBACK(on_pinch), NULL);
+	gtk_widget_add_controller(GTK_WIDGET(window), GTK_EVENT_CONTROLLER(pinch));
 	gtk_window_present(GTK_WINDOW(window));
 	g_signal_connect(gtk_settings_get_default(), "notify", G_CALLBACK(on_setting), NULL);
 	on_setting(gtk_settings_get_default(), NULL, NULL);

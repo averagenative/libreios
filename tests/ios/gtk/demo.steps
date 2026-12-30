@@ -47,3 +47,8 @@ wait 1
 screenshot dialog
 tap 244 480
 expect state.dialog = yes
+
+# two fingers (a pinch below 1 starts in the corners, outside of the view)
+wait 1
+pinch 2
+expect state.pinch > 1.2

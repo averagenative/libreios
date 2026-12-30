@@ -51,7 +51,8 @@ gchar *libreios_push_get_token_finish(GAsyncResult *result, GError **error);
  *
  * A message with "content-available": 1 comes here also while the app is in the
  * background. The program then has about 20 seconds before iOS stops it again.
- * Any other message comes when the app is in front, or when it is touched.
+ * Any other message comes when the app is in front, or when it is touched. iOS
+ * shows none while the app is in front: make a GNotification if it should.
  */
 typedef void (*LibreiosPushFunc)(const gchar *message, gboolean touched, gpointer user_data);
 

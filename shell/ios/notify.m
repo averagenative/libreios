@@ -107,7 +107,9 @@ li_notify_message(
 
 @implementation LiNotifyDelegate
 
-/* As on a desktop, the program decides what to show, also while it is in front */
+/* As on a desktop, the program decides what to show, also while it is in front:
+ * iOS shows the program's own notifications, and gives it a server's message,
+ * for which the program may make one. */
 - (void)userNotificationCenter:(UNUserNotificationCenter *)center
 	willPresentNotification:(UNNotification *)notification
 	withCompletionHandler:(void (^)(UNNotificationPresentationOptions))done
@@ -117,7 +119,8 @@ li_notify_message(
 	/* the others come to li_notify_message() too */
 	if (is_push(notification) && ![info[@"aps"][@"content-available"] isEqual:@1])
 		deliver(info, NO);
-	done(UNNotificationPresentationOptionBanner | UNNotificationPresentationOptionList |
+	done(is_push(notification) ? UNNotificationPresentationOptionNone :
+		UNNotificationPresentationOptionBanner | UNNotificationPresentationOptionList |
 		UNNotificationPresentationOptionSound);
 }
 

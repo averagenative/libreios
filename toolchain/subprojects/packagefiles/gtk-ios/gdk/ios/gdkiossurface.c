@@ -224,6 +224,8 @@ _gdk_ios_surface_get_metal_layer (GdkIOSSurface *self)
   if (self->metal_view == NULL)
     {
       GdkIOSMetalView *view = [[GdkIOSMetalView alloc] initWithFrame:container.bounds];
+      /* the touches come to this view first: without it a second finger is lost */
+      view.multipleTouchEnabled = YES;
       CAMetalLayer *layer = (CAMetalLayer *) view.layer;
       id<MTLDevice> device = MTLCreateSystemDefaultDevice ();
 

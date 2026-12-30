@@ -33,6 +33,12 @@ screenshot dialog-keyboard
 touch Save
 expect state.saved = yes
 expect keyboard.shown = 0
+# the pages of a dialog are read one by one: the program ends if one is in two
+wait 1
+tap 255 560
+wait 1
+see A size
+screenshot dialog-sizes
 appearance dark
 wait 2
 screenshot dark

@@ -388,7 +388,10 @@ _gdk_ios_display_set_suspended (GdkIOSDisplay *self,
 #ifdef GDK_RENDERING_VULKAN
   /* nor may the last frame still be on its way to the GPU */
   if (suspended && GDK_DISPLAY (self)->vk_device != VK_NULL_HANDLE)
-    vkDeviceWaitIdle (GDK_DISPLAY (self)->vk_device);
+    {
+      vkDeviceWaitIdle (GDK_DISPLAY (self)->vk_device);
+      gdk_display_vulkan_pipeline_cache_save (GDK_DISPLAY (self));
+    }
 #endif
 
   /* The app stops soon after this returns, so let the program know now. */

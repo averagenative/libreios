@@ -237,7 +237,8 @@ follow_height (GtkWidget *window)
 
 /* The app does not draw behind the clock and the home bar. The system shows
  * the colors of the app's own edges there. What the GPU drew cannot be read
- * back cheaply, so the two pixels are drawn once more. */
+ * back cheaply, so the two pixels are drawn once more. The lower one is at the
+ * side: in the middle the rows of a list pass by, and each has its color. */
 void
 gtk_ios_window_drawn (GtkWidget     *widget,
                       GskRenderNode *root)
@@ -254,7 +255,7 @@ gtk_ios_window_drawn (GtkWidget     *widget,
   surface = gtk_native_get_surface (GTK_NATIVE (widget));
   middle = gdk_surface_get_width (surface) / 2;
   _gdk_ios_root_set_edge_colors (surface, get_color (root, middle, 0),
-                                 get_color (root, middle, gdk_surface_get_height (surface) - 1));
+                                 get_color (root, 1, gdk_surface_get_height (surface) - 1));
 }
 
 GtkTextDirection

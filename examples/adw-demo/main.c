@@ -122,6 +122,9 @@ on_preferences(
 	GtkWidget *row = adw_switch_row_new();
 	GtkWidget *entry = adw_entry_row_new();
 	GtkWidget *save = adw_button_row_new();
+	GtkWidget *more = adw_preferences_page_new();
+	GtkWidget *others = adw_preferences_group_new();
+	GtkWidget *size = adw_spin_row_new_with_range(1, 9, 1);
 
 	(void)action;
 	(void)parameter;
@@ -135,7 +138,15 @@ on_preferences(
 	g_signal_connect(save, "activated", G_CALLBACK(on_save), NULL);
 	adw_preferences_group_add(ADW_PREFERENCES_GROUP(group), save);
 	adw_preferences_page_add(ADW_PREFERENCES_PAGE(page), ADW_PREFERENCES_GROUP(group));
+	adw_preferences_page_set_title(ADW_PREFERENCES_PAGE(page), "General");
+	adw_preferences_page_set_icon_name(ADW_PREFERENCES_PAGE(page), "preferences-system-symbolic");
 	adw_preferences_dialog_add(ADW_PREFERENCES_DIALOG(dialog), ADW_PREFERENCES_PAGE(page));
+	adw_preferences_row_set_title(ADW_PREFERENCES_ROW(size), "A size");
+	adw_preferences_group_add(ADW_PREFERENCES_GROUP(others), size);
+	adw_preferences_page_add(ADW_PREFERENCES_PAGE(more), ADW_PREFERENCES_GROUP(others));
+	adw_preferences_page_set_title(ADW_PREFERENCES_PAGE(more), "Sizes");
+	adw_preferences_page_set_icon_name(ADW_PREFERENCES_PAGE(more), "zoom-in-symbolic");
+	adw_preferences_dialog_add(ADW_PREFERENCES_DIALOG(dialog), ADW_PREFERENCES_PAGE(more));
 	adw_dialog_present(dialog, GTK_WIDGET(gtk_application_get_active_window(app)));
 	note("dialog", "shown");
 }

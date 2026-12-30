@@ -198,3 +198,15 @@
 +
 +  return ADW_SETTINGS_IMPL (self);
 +}
+--- a/src/adw-view-stack.c
++++ b/src/adw-view-stack.c
+@@ -1167,6 +1167,9 @@
+ 
+   page = g_object_new (ADW_TYPE_VIEW_STACK_PAGE, NULL);
+   page->widget = g_object_ref (child);
++  /* as with the property: without it, the page has the children of all pages
++   * after it as well */
++  gtk_accessible_set_accessible_parent (GTK_ACCESSIBLE (child), GTK_ACCESSIBLE (page), NULL);
+   page->name = g_strdup (name);
+   page->title = g_strdup (title);
+   page->icon_name = g_strdup (icon_name);

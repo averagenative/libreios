@@ -51,23 +51,38 @@
  #include <hb-ot.h>
  
  /* {{{ Harfbuzz shaping */
-@@ -299,10 +302,27 @@
-   return transform;
- }
+@@ -297,12 +300,42 @@
+     }
  
+   return transform;
++}
++
 +#ifdef __APPLE__
-+/* Apple's emoji are in a format that HarfBuzz does not know */
- static gboolean
++/* Apple's emoji are in a format that HarfBuzz does not know. FONT is new for
++ * each run of text, and making its CTFont takes longer than shaping the run:
++ * the face, which stays, remembers the answer. */
++static gboolean
 +font_is_apple_color (hb_font_t *font)
 +{
-+  CTFontRef ct_font = hb_coretext_font_get_ct_font (font);
++  static hb_user_data_key_t key;
++  hb_face_t *face = hb_font_get_face (font);
++  gpointer known = hb_face_get_user_data (face, &key);
 +
-+  return ct_font != NULL &&
-+         (CTFontGetSymbolicTraits (ct_font) & kCTFontTraitColorGlyphs) != 0;
-+}
++  if (known == NULL)
++    {
++      CTFontRef ct_font = hb_coretext_font_get_ct_font (font);
++      gboolean color = ct_font != NULL &&
++                       (CTFontGetSymbolicTraits (ct_font) & kCTFontTraitColorGlyphs) != 0;
++
++      known = GINT_TO_POINTER (color ? 1 : 2);
++      hb_face_set_user_data (face, &key, known, NULL, TRUE);
++    }
++
++  return known == GINT_TO_POINTER (1);
+ }
 +#endif
-+
-+static gboolean
+ 
+ static gboolean
  font_has_color (hb_font_t *font)
  {
    hb_face_t *face;
@@ -79,18 +94,18 @@
  
    face = hb_font_get_face (font);
  
-@@ -323,6 +343,11 @@
+@@ -322,6 +355,11 @@
+ {
    hb_face_t *face;
    hb_blob_t *blob;
- 
++
 +#ifdef __APPLE__
 +  if (font_is_apple_color (font))
 +    return TRUE;
 +#endif
-+
+ 
    face = hb_font_get_face (font);
  
- #if HB_VERSION_ATLEAST (7, 0, 0)
 --- a/pango/pango-language.c
 +++ b/pango/pango-language.c
 @@ -213,8 +213,9 @@

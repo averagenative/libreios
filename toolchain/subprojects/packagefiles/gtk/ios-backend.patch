@@ -31,6 +31,40 @@
  #endif
  #ifdef GDK_WINDOWING_MACOS
    { "macos",   _gdk_macos_display_open },
+--- a/gdk/gdkvulkancontext.c
++++ b/gdk/gdkvulkancontext.c
+@@ -1552,6 +1552,19 @@
+   return G_SOURCE_REMOVE;
+ }
+ 
++#ifdef GDK_WINDOWING_IOS
++/* The app may end before the time is up */
++void
++gdk_display_vulkan_pipeline_cache_save (GdkDisplay *display)
++{
++  if (display->vk_save_pipeline_cache_source == 0)
++    return;
++
++  g_clear_handle_id (&display->vk_save_pipeline_cache_source, g_source_remove);
++  gdk_vulkan_save_pipeline_cache (display);
++}
++#endif
++
+ void
+ gdk_display_vulkan_pipeline_cache_updated (GdkDisplay *display)
+ {
+--- a/gdk/gdkvulkancontextprivate.h
++++ b/gdk/gdkvulkancontextprivate.h
+@@ -77,6 +77,9 @@
+                                                                          const char            *resource_name);
+ 
+ void                    gdk_display_vulkan_pipeline_cache_updated       (GdkDisplay            *display);
++#ifdef GDK_WINDOWING_IOS
++void                    gdk_display_vulkan_pipeline_cache_save          (GdkDisplay            *display);
++#endif
+ 
+ VkInstance              gdk_vulkan_context_get_instance                 (GdkVulkanContext      *context);
+ VkPhysicalDevice        gdk_vulkan_context_get_physical_device          (GdkVulkanContext      *context);
 --- a/gdk/meson.build
 +++ b/gdk/meson.build
 @@ -188,6 +188,7 @@

@@ -193,6 +193,8 @@ li_info_plist(
 		g_string_append_printf(text, "\t<key>UIApplicationSceneManifest</key><dict>"
 			"<key>UIApplicationSupportsMultipleScenes</key><%s/></dict>\n",
 			g_strcmp0(config->windows, "several") == 0 ? "true" : "false");
+	if (config->group != NULL)
+		plist_string(text, "LibreiosGroup", config->group);
 	if (config->push != NULL)
 		g_string_append(text, "\t<key>UIBackgroundModes</key><array><string>remote-notification</string></array>\n");
 	/* iOS ends a program that asks for one of these without it */
@@ -643,7 +645,7 @@ add_icon(
 /* An app that does not use push does not get the right to it either. */
 static gboolean
 narrow_push(
-	const LiConfig	*config,
+	const gchar	*push,
 	const gchar	*rights,
 	GError		**error
 )
@@ -656,16 +658,43 @@ narrow_push(
 		&allowed, NULL, &status, NULL) && status == 0;
 	gboolean ok = TRUE;
 
-	if (config->push == NULL) {
+	if (push == NULL) {
 		if (has_push)
 			ok = li_run(NULL, NULL, error, "/usr/bin/plutil", "-remove", "aps-environment", rights, NULL);
-	} else if (!has_push || !g_str_equal(g_strstrip(allowed), config->push)) {
+	} else if (!has_push || !g_str_equal(g_strstrip(allowed), push)) {
 		g_set_error(error, LI_CONFIG_ERROR, LI_CONFIG_ERROR_INVALID,
-			"app.push is %s, but the provisioning profile allows %s", config->push,
+			"app.push is %s, but the provisioning profile allows %s", push,
 			has_push ? allowed : "no push");
 		ok = FALSE;
 	}
 	g_free(allowed);
+	return ok;
+}
+
+/* The files that the app and its helper share: only the group of the file. */
+static gboolean
+narrow_groups(
+	const LiConfig	*config,
+	const gchar	*rights,
+	GError		**error
+)
+{
+	static const gchar script[] =
+		"key='com\\.apple\\.security\\.application-groups'\n"
+		"found=$(plutil -extract \"$key\" json -o - \"$1\" 2>/dev/null) || found=\n"
+		"if [ -z \"$2\" ]; then [ -z \"$found\" ] || plutil -remove \"$key\" \"$1\"; exit; fi\n"
+		"case $found in *\"\\\"$2\\\"\"*) plutil -replace \"$key\" -json \"[\\\"$2\\\"]\" \"$1\" ;; *) echo missing ;; esac\n";
+	gchar *argv[] = { (gchar *)"/bin/sh", (gchar *)"-c", (gchar *)script, (gchar *)"sh", (gchar *)rights,
+		config->group != NULL ? config->group : (gchar *)"", NULL };
+	gchar *problem = NULL;
+	gboolean ok = run_argv(NULL, NULL, argv, &problem, error);
+
+	if (ok && strstr(problem, "missing") != NULL) {
+		g_set_error(error, LI_CONFIG_ERROR, LI_CONFIG_ERROR_INVALID,
+			"app.group is %s, but a provisioning profile does not allow it", config->group);
+		ok = FALSE;
+	}
+	g_free(problem);
 	return ok;
 }
 
@@ -674,6 +703,8 @@ narrow_push(
 static gboolean
 narrow_rights(
 	const LiConfig	*config,
+	const gchar	*name,
+	const gchar	*push,
 	const gchar	*rights,
 	GError		**error
 )
@@ -687,9 +718,10 @@ narrow_rights(
 
 	if (!run_argv(NULL, NULL, (gchar **)argv, &team, error))
 		return FALSE;
-	id = g_strdup_printf("%s.%s", g_strstrip(team), config->id);
+	id = g_strdup_printf("%s.%s", g_strstrip(team), name);
 	groups = g_strdup_printf("[\"%s\"]", id);
-	ok = narrow_push(config, rights, error) &&
+	ok = narrow_push(push, rights, error) &&
+		narrow_groups(config, rights, error) &&
 		li_run(NULL, NULL, error, "/usr/bin/plutil", "-replace", "application-identifier", "-string", id,
 			rights, NULL) &&
 		li_run(NULL, NULL, error, "/usr/bin/plutil", "-replace", "keychain-access-groups", "-json", groups,
@@ -697,6 +729,35 @@ narrow_rights(
 	g_free(groups);
 	g_free(id);
 	g_free(team);
+	return ok;
+}
+
+/* Signs BUNDLE, the app or its helper, with the rights that PROFILE allows. */
+static gboolean
+sign_with_profile(
+	const LiConfig	*config,
+	const LiPaths	*paths,
+	const gchar	*bundle,
+	const gchar	*name,
+	const gchar	*push,
+	const gchar	*from,
+	GError		**error
+)
+{
+	gchar *embedded = g_build_filename(bundle, "embedded.mobileprovision", NULL);
+	gchar *profile = g_build_filename(paths->work, "profile.plist", NULL);
+	gchar *rights = g_build_filename(paths->work, "entitlements.plist", NULL);
+	gboolean ok = li_run(NULL, NULL, error, "/bin/cp", from, embedded, NULL) &&
+		li_run(NULL, NULL, error, "/usr/bin/security", "cms", "-D", "-i", from, "-o", profile, NULL) &&
+		li_run(NULL, NULL, error, "/usr/bin/plutil", "-extract", "Entitlements", "xml1", "-o", rights, profile,
+			NULL) &&
+		narrow_rights(config, name, push, rights, error) &&
+		li_run(NULL, NULL, error, "/usr/bin/codesign", "--force", "--sign", config->identity,
+			"--timestamp=none", "--entitlements", rights, bundle, NULL);
+
+	g_free(rights);
+	g_free(profile);
+	g_free(embedded);
 	return ok;
 }
 
@@ -711,31 +772,25 @@ sign(
 {
 	gboolean device = g_str_equal(target->sdk, "iphoneos");
 	gchar *framework = g_build_filename(app, "Frameworks", "Program.framework", NULL);
-	gchar *embedded = g_build_filename(app, "embedded.mobileprovision", NULL);
-	gchar *profile = g_build_filename(paths->work, "profile.plist", NULL);
-	gchar *rights = g_build_filename(paths->work, "entitlements.plist", NULL);
+	gchar *helper = g_build_filename(app, "PlugIns", "Notify.appex", NULL);
 	const gchar *identity = device ? config->identity : "-";
 	gboolean ok = TRUE;
 
+	/* from the inside out: a signature covers what is in the bundle */
 	if (identity != NULL) {
 		if (g_file_test(framework, G_FILE_TEST_EXISTS))
 			ok = li_run(NULL, NULL, error, "/usr/bin/codesign", "--force", "--sign", identity,
 				"--timestamp=none", framework, NULL);
+		if (ok && config->push_helper != NULL)
+			ok = device ? sign_with_profile(config, paths, helper, config->push_helper, NULL,
+					config->push_helper_profile, error) :
+				li_run(NULL, NULL, error, "/usr/bin/codesign", "--force", "--sign", identity, helper, NULL);
 		if (ok && device)
-			ok = li_run(NULL, NULL, error, "/bin/cp", config->profile, embedded, NULL) &&
-				li_run(NULL, NULL, error, "/usr/bin/security", "cms", "-D", "-i", config->profile,
-					"-o", profile, NULL) &&
-				li_run(NULL, NULL, error, "/usr/bin/plutil", "-extract", "Entitlements", "xml1",
-					"-o", rights, profile, NULL) &&
-				narrow_rights(config, rights, error) &&
-				li_run(NULL, NULL, error, "/usr/bin/codesign", "--force", "--sign", identity,
-					"--timestamp=none", "--entitlements", rights, app, NULL);
+			ok = sign_with_profile(config, paths, app, config->id, config->push, config->profile, error);
 		else if (ok)
 			ok = li_run(NULL, NULL, error, "/usr/bin/codesign", "--force", "--sign", identity, app, NULL);
 	}
-	g_free(rights);
-	g_free(profile);
-	g_free(embedded);
+	g_free(helper);
 	g_free(framework);
 	return ok;
 }
@@ -746,18 +801,24 @@ static gboolean
 write_simulator_rights(
 	const LiConfig	*config,
 	const LiPaths	*paths,
+	const gchar	*name,
+	const gchar	*push,
+	const gchar	*file,
 	GError		**error
 )
 {
 	GString *text = plist_new();
-	gchar *id = g_strconcat("SIMULATOR.", config->id, NULL);
+	gchar *id = g_strconcat("SIMULATOR.", name, NULL);
 
 	plist_string(text, "application-identifier", id);
 	g_string_append_printf(text, "\t<key>keychain-access-groups</key><array><string>%s</string></array>\n", id);
 	g_free(id);
-	if (config->push != NULL)
-		plist_string(text, "aps-environment", config->push);
-	return write_file(paths->work, "simulator.plist", plist_end(text), error);
+	if (push != NULL)
+		plist_string(text, "aps-environment", push);
+	if (config->group != NULL)
+		g_string_append_printf(text, "\t<key>com.apple.security.application-groups</key>"
+			"<array><string>%s</string></array>\n", config->group);
+	return write_file(paths->work, file, plist_end(text), error);
 }
 
 /* The executable of the .app: one of the two shells. */
@@ -805,6 +866,96 @@ compile_shell(
 	ok = run_argv(NULL, NULL, (gchar **)argv->pdata, NULL, error);
 	g_ptr_array_unref(argv);
 	g_free(prefix);
+	g_free(dir);
+	return ok;
+}
+
+/* What Xcode writes about itself; the App Store refuses an app without it. */
+static gboolean
+add_tools(
+	const Target	*target,
+	const gchar	*app,
+	GError		**error
+)
+{
+	static const gchar script[] =
+		"set -e; sdk=$1 plist=$2\n"
+		"version=$(xcrun --sdk $sdk --show-sdk-version) build=$(xcrun --sdk $sdk --show-sdk-build-version)\n"
+		"xcode=$(xcodebuild -version)\n"
+		"number=$(echo \"$xcode\" | awk 'NR == 1 { split($2, v, \".\"); printf \"%02d%d%d\", v[1], v[2], v[3] }')\n"
+		"put() { plutil -replace $1 -string \"$2\" \"$plist\"; }\n"
+		"put BuildMachineOSBuild $(sw_vers -buildVersion)\n"
+		"put DTCompiler com.apple.compilers.llvm.clang.1_0\n"
+		"put DTPlatformName $sdk\nput DTPlatformVersion $version\nput DTPlatformBuild $build\n"
+		"put DTSDKName $sdk$version\nput DTSDKBuild $build\n"
+		"put DTXcode $number\nput DTXcodeBuild $(echo \"$xcode\" | awk 'NR == 2 { print $3 }')\n";
+	gchar *plist = g_build_filename(app, "Info.plist", NULL);
+	gboolean ok = li_run(NULL, NULL, error, "/bin/sh", "-c", script, "sh", target->sdk, plist, NULL);
+
+	g_free(plist);
+	return ok;
+}
+
+/* The helper that iOS starts for a message, before it shows it. It has no
+ * program of its own: it opens the app's. */
+static gboolean
+add_push_helper(
+	const LiConfig	*config,
+	const LiPaths	*paths,
+	const Target	*target,
+	const gchar	*app,
+	GError		**error
+)
+{
+	gchar *dir = g_build_filename(app, "PlugIns", "Notify.appex", NULL);
+	gchar *program = g_build_filename(app, "Frameworks", "Program.framework", "Program", NULL);
+	gchar *executable = g_build_filename(dir, "Notify", NULL);
+	gchar *source = g_build_filename(paths->shell, "ios", "helper.m", NULL);
+	gchar *section = g_strdup_printf("-Wl,-sectcreate,__TEXT,__entitlements,%s/simulator-helper.plist", paths->work);
+	gchar *nm[] = { (gchar *)"/usr/bin/xcrun", (gchar *)"nm", (gchar *)"-gUj", program, NULL };
+	gchar *symbols = NULL;
+	GString *plist = plist_new();
+	gboolean ok = run_argv(NULL, NULL, nm, &symbols, error);
+
+	if (ok && strstr(symbols, "_libreios_push_helper\n") == NULL) {
+		g_set_error(error, LI_CONFIG_ERROR, LI_CONFIG_ERROR_INVALID,
+			"%s has no exported libreios_push_helper(), see <libreios-push.h>", config->target);
+		ok = FALSE;
+	}
+	plist_string(plist, "CFBundleDevelopmentRegion", "en");
+	plist_string(plist, "CFBundleDisplayName", config->name);
+	plist_string(plist, "CFBundleExecutable", "Notify");
+	plist_string(plist, "CFBundleIdentifier", config->push_helper);
+	plist_string(plist, "CFBundleInfoDictionaryVersion", "6.0");
+	plist_string(plist, "CFBundleName", "Notify");
+	plist_string(plist, "CFBundlePackageType", "XPC!");
+	/* the App Store wants the numbers of the app */
+	plist_string(plist, "CFBundleShortVersionString", config->version);
+	plist_string(plist, "CFBundleVersion", config->build_number != NULL ? config->build_number : config->version);
+	plist_string(plist, "MinimumOSVersion", MIN_IOS);
+	plist_string(plist, "LibreiosGroup", config->group);
+	g_string_append_printf(plist, "\t<key>CFBundleSupportedPlatforms</key><array><string>%s</string></array>\n"
+		"\t<key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>\n"
+		"\t<key>NSExtension</key><dict>"
+		"<key>NSExtensionPointIdentifier</key><string>com.apple.usernotifications.service</string>"
+		"<key>NSExtensionPrincipalClass</key><string>LiPushHelper</string></dict>\n", target->platform);
+	g_mkdir_with_parents(dir, 0755);
+	if (ok)
+		ok = write_file(dir, "Info.plist", plist_end(plist), error);
+	else
+		g_string_free(plist, TRUE);
+	ok = ok && write_simulator_rights(config, paths, config->push_helper, NULL, "simulator-helper.plist", error) &&
+		li_run(NULL, NULL, error, "/usr/bin/xcrun", "--sdk", target->sdk, "clang", "-target", target->triple,
+			"-O2", "-fobjc-arc", "-fapplication-extension", "-Wl,-e,_NSExtensionMain",
+			"-framework", "Foundation", "-framework", "UserNotifications", "-o", executable, source,
+			g_str_equal(target->sdk, "iphonesimulator") ? section : NULL, NULL);
+	if (ok && g_str_equal(target->sdk, "iphoneos"))
+		ok = add_tools(target, dir, error);
+	g_free(symbols);
+	g_free(section);
+	g_free(source);
+	g_free(executable);
+	g_free(program);
 	g_free(dir);
 	return ok;
 }
@@ -971,32 +1122,6 @@ warn_disk_space(const gchar *app)
 	g_free(found);
 }
 
-/* What Xcode writes about itself; the App Store refuses an app without it. */
-static gboolean
-add_tools(
-	const Target	*target,
-	const gchar	*app,
-	GError		**error
-)
-{
-	static const gchar script[] =
-		"set -e; sdk=$1 plist=$2\n"
-		"version=$(xcrun --sdk $sdk --show-sdk-version) build=$(xcrun --sdk $sdk --show-sdk-build-version)\n"
-		"xcode=$(xcodebuild -version)\n"
-		"number=$(echo \"$xcode\" | awk 'NR == 1 { split($2, v, \".\"); printf \"%02d%d%d\", v[1], v[2], v[3] }')\n"
-		"put() { plutil -replace $1 -string \"$2\" \"$plist\"; }\n"
-		"put BuildMachineOSBuild $(sw_vers -buildVersion)\n"
-		"put DTCompiler com.apple.compilers.llvm.clang.1_0\n"
-		"put DTPlatformName $sdk\nput DTPlatformVersion $version\nput DTPlatformBuild $build\n"
-		"put DTSDKName $sdk$version\nput DTSDKBuild $build\n"
-		"put DTXcode $number\nput DTXcodeBuild $(echo \"$xcode\" | awk 'NR == 2 { print $3 }')\n";
-	gchar *plist = g_build_filename(app, "Info.plist", NULL);
-	gboolean ok = li_run(NULL, NULL, error, "/bin/sh", "-c", script, "sh", target->sdk, plist, NULL);
-
-	g_free(plist);
-	return ok;
-}
-
 /* Whether PROFILE is one for distribution that is still valid. A development
  * profile lets a debugger into the app. */
 static gboolean
@@ -1040,12 +1165,15 @@ li_release(
 			"a release needs release.identity and release.profile");
 		return NULL;
 	}
-	if (!check_release_profile(config->release_profile, error))
+	if (!check_release_profile(config->release_profile, error) ||
+	    (config->push_helper != NULL && !check_release_profile(config->release_push_helper_profile, error)))
 		return NULL;
 	g_free(config->identity);
 	g_free(config->profile);
 	config->identity = g_strdup(config->release_identity);
 	config->profile = g_strdup(config->release_profile);
+	g_free(config->push_helper_profile);
+	config->push_helper_profile = g_strdup(config->release_push_helper_profile);
 	app = li_build(config, paths, error);
 	if (app == NULL)
 		return NULL;
@@ -1106,7 +1234,7 @@ li_build(
 		(config->privacy != NULL ?
 			copy_as(config->privacy, app, "PrivacyInfo.xcprivacy", error) :
 			write_file(app, "PrivacyInfo.xcprivacy", li_privacy_manifest(), error)) &&
-		write_simulator_rights(config, paths, error) &&
+		write_simulator_rights(config, paths, config->id, config->push, "simulator.plist", error) &&
 		compile_shell(config, paths, target, executable, error);
 	if (ok && config->assets->len > 0)
 		g_mkdir_with_parents(assets, 0755);
@@ -1121,6 +1249,8 @@ li_build(
 		ok = add_icon(config, paths, target, app, error);
 	if (ok && g_str_equal(target->sdk, "iphoneos"))
 		ok = add_tools(target, app, error);
+	if (ok && config->push_helper != NULL)
+		ok = add_push_helper(config, paths, target, app, error);
 	ok = ok && sign(config, paths, target, app, error);
 	g_free(assets);
 	g_free(executable);

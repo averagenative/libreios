@@ -147,6 +147,11 @@ test_refused(void)
 		{ GTK "mode: server\n", "mode: server is only for kind: web" },
 		{ GTK "server: {prompt: Where}\n", "only for mode: server" },
 		{ APP "kind: gtk\n", "build needs" },
+		{ "app: {name: A, id: a.b, version: 1.0.0, group: a.b}\nkind: gtk\nbuild: {system: make, target: x}\n", "group.org" },
+		{ "app: {name: A, id: a.b, version: 1.0.0, push: development, group: group.a, push_helper: a.c}\nkind: gtk\nbuild: {system: make, target: x}\n", "a.b.notify" },
+		{ "app: {name: A, id: a.b, version: 1.0.0, push: development, push_helper: a.b.n}\nkind: gtk\nbuild: {system: make, target: x}\n", "app.group" },
+		{ "app: {name: A, id: a.b, version: 1.0.0, push: development, group: group.a, push_helper: a.b.n}\n"
+			"signing: {identity: me, profile: p}\nkind: gtk\nbuild: {system: make, target: x}\n", "signing.push_helper_profile" },
 		{ "", "no keys" }
 	};
 	guint i;

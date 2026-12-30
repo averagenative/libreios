@@ -116,6 +116,13 @@ web:
   `<libreios-push.h>`, and set `app.push` to `development` or `production`. The
   App ID and the provisioning profile need push as well. `examples/push-demo` has
   a script, `send`, that sends one through Apple.
+- To write the text of a message on the phone, so that neither the server nor
+  Apple reads it, define `libreios_push_helper()` of `<libreios-push.h>`. Set
+  `app.push_helper` to the id of the helper (that of the app and one more word)
+  and `app.group` to an App Group. Both App IDs need the group, and the helper a
+  provisioning profile of its own: `signing.push_helper_profile`, and
+  `release.push_helper_profile` for a release. iOS starts a helper only for a
+  message from Apple with `"mutable-content": 1`, not for `simctl push`.
 - To keep a secret that only Face ID, Touch ID or the passcode opens, link
   `libreios-device-key` (pkg-config), see `<libreios-device-key.h>`, and say
   what for in `app.face_id`, one sentence. The functions are those of

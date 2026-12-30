@@ -30,6 +30,8 @@ static const Field fields[] = {
 	{ "app.orientation", G_STRUCT_OFFSET(LiConfig, orientation), FALSE, FALSE },
 	{ "app.windows", G_STRUCT_OFFSET(LiConfig, windows), FALSE, FALSE },
 	{ "app.push", G_STRUCT_OFFSET(LiConfig, push), FALSE, FALSE },
+	{ "app.group", G_STRUCT_OFFSET(LiConfig, group), FALSE, FALSE },
+	{ "app.push_helper", G_STRUCT_OFFSET(LiConfig, push_helper), FALSE, FALSE },
 	{ "app.camera", G_STRUCT_OFFSET(LiConfig, camera), FALSE, FALSE },
 	{ "app.microphone", G_STRUCT_OFFSET(LiConfig, microphone), FALSE, FALSE },
 	{ "app.face_id", G_STRUCT_OFFSET(LiConfig, face_id), FALSE, FALSE },
@@ -43,8 +45,10 @@ static const Field fields[] = {
 	{ "server.prompt", G_STRUCT_OFFSET(LiConfig, prompt), FALSE, FALSE },
 	{ "signing.identity", G_STRUCT_OFFSET(LiConfig, identity), FALSE, FALSE },
 	{ "signing.profile", G_STRUCT_OFFSET(LiConfig, profile), FALSE, TRUE },
+	{ "signing.push_helper_profile", G_STRUCT_OFFSET(LiConfig, push_helper_profile), FALSE, TRUE },
 	{ "release.identity", G_STRUCT_OFFSET(LiConfig, release_identity), FALSE, FALSE },
 	{ "release.profile", G_STRUCT_OFFSET(LiConfig, release_profile), FALSE, TRUE },
+	{ "release.push_helper_profile", G_STRUCT_OFFSET(LiConfig, release_push_helper_profile), FALSE, TRUE },
 	{ "app.privacy", G_STRUCT_OFFSET(LiConfig, privacy), FALSE, TRUE },
 	{ "app.build", G_STRUCT_OFFSET(LiConfig, build_number), FALSE, FALSE }
 };
@@ -257,6 +261,25 @@ check(
 		return fail(error, "signing needs identity and profile");
 	if ((config->release_identity == NULL) != (config->release_profile == NULL))
 		return fail(error, "release needs identity and profile");
+	if (config->group != NULL &&
+	    !g_regex_match_simple("^group(\\.[A-Za-z0-9-]+)+$", config->group, G_REGEX_DOLLAR_ENDONLY, 0))
+		return fail(error, "app.group is \"%s\": use a name like group.org.example.app", config->group);
+	if (config->push_helper != NULL) {
+		gsize length = strlen(config->id);
+
+		/* iOS starts no helper with another name */
+		if (!g_str_has_prefix(config->push_helper, config->id) ||
+		    !g_regex_match_simple("^\\.[A-Za-z0-9-]+$", config->push_helper + length, G_REGEX_DOLLAR_ENDONLY, 0))
+			return fail(error, "app.push_helper is \"%s\": use a name like %s.notify",
+				config->push_helper, config->id);
+		if (config->push == NULL || config->group == NULL)
+			return fail(error, "app.push_helper needs app.push and app.group");
+	}
+	if ((config->push_helper != NULL && config->identity != NULL) != (config->push_helper_profile != NULL))
+		return fail(error, "signing.push_helper_profile belongs to app.push_helper and signing.identity");
+	if ((config->push_helper != NULL && config->release_identity != NULL) !=
+	    (config->release_push_helper_profile != NULL))
+		return fail(error, "release.push_helper_profile belongs to app.push_helper and release.identity");
 	if (config->build_number != NULL &&
 	    !g_regex_match_simple("^[0-9]+(\\.[0-9]+){0,2}$", config->build_number, G_REGEX_DOLLAR_ENDONLY, 0))
 		return fail(error, "app.build is \"%s\": use a number", config->build_number);
@@ -375,6 +398,10 @@ li_config_free(LiConfig *config)
 	g_free(config->orientation);
 	g_free(config->windows);
 	g_free(config->push);
+	g_free(config->group);
+	g_free(config->push_helper);
+	g_free(config->push_helper_profile);
+	g_free(config->release_push_helper_profile);
 	g_free(config->camera);
 	g_free(config->microphone);
 	g_free(config->face_id);

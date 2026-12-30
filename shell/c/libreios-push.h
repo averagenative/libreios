@@ -17,6 +17,7 @@
 #define LIBREIOS_PUSH_H
 
 #include <gio/gio.h>
+#include <gmodule.h>
 
 G_BEGIN_DECLS
 
@@ -65,6 +66,40 @@ typedef void (*LibreiosPushFunc)(const gchar *message, gboolean touched, gpointe
  * delivered at once.
  */
 void libreios_push_set_handler(LibreiosPushFunc handler, gpointer user_data);
+
+/**
+ * libreios_push_helper:
+ * @message: the whole message, a JSON object, as for LibreiosPushFunc
+ * @group_dir: the directory that the app and its helper share
+ *
+ * A function that the program defines, for "app.push_helper" in
+ * libreios.yaml: it writes the text of a message on the phone, so that
+ * neither the server nor Apple reads it. The server sets "mutable-content": 1
+ * and an alert, which iOS shows when this takes too long or fails.
+ *
+ * iOS calls it before it shows the message, also while the phone is locked
+ * and the app is not running. It runs in a process of its own, on a thread of
+ * its own and without main(): it has no windows and none of the app's files
+ * and secrets, only @group_dir (see libreios_push_get_group_dir()). It may
+ * block for about 25 seconds, and has very little memory (24 MB in all).
+ *
+ * Returns: (nullable): a JSON object with "title", "subtitle", "body" and
+ *   "thread", each a string and each optional, made with g_malloc(); %NULL
+ *   leaves the message as it came
+ */
+G_MODULE_EXPORT gchar *libreios_push_helper(const gchar *message, const gchar *group_dir);
+
+/**
+ * libreios_push_get_group_dir:
+ *
+ * The directory of "app.group" in libreios.yaml, for the app. Its files can be
+ * read while the phone is locked, once it was unlocked after a restart: put
+ * there only what the helper needs.
+ *
+ * Returns: (nullable): the directory, or %NULL without a group; free it with
+ *   g_free()
+ */
+gchar *libreios_push_get_group_dir(void);
 
 G_END_DECLS
 

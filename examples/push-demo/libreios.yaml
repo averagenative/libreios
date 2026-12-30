@@ -4,6 +4,8 @@ app:
   id: org.libreios.pushdemo
   version: 0.1.0
   push: development
+  group: group.org.libreios.pushdemo
+  push_helper: org.libreios.pushdemo.notify
 kind: gtk
 build:
   system: meson

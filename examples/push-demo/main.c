@@ -3,12 +3,47 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
-/* A window with the last message that a server sent */
+/* A window with the last message that a server sent, and a helper that writes
+ * the text of one that has only a "secret" */
 
 #include <gtk/gtk.h>
 #include <libreios-push.h>
+#include <string.h>
 
 static GKeyFile *state;
+
+/* In the helper's process, without main(). The word is from the app's window:
+ * a real program keeps a key there. */
+gchar *
+libreios_push_helper(
+	const gchar	*message,
+	const gchar	*group_dir
+)
+{
+	gchar *path = g_build_filename(group_dir, "word", NULL);
+	gchar *word = NULL;
+	gchar *answer = NULL;
+
+	if (strstr(message, "\"secret\"") != NULL && g_file_get_contents(path, &word, NULL, NULL))
+		answer = g_strdup_printf("{\"title\": \"Opened\", \"body\": \"The word is %s\"}", word);
+	g_free(word);
+	g_free(path);
+	return answer;
+}
+
+static void
+share_word(void)
+{
+	gchar *dir = libreios_push_get_group_dir();
+	gchar *path;
+
+	if (dir == NULL)
+		return;
+	path = g_build_filename(dir, "word", NULL);
+	g_file_set_contents(path, "heron", -1, NULL);
+	g_free(path);
+	g_free(dir);
+}
 
 /* for tests/ios; never the token itself */
 static void
@@ -95,6 +130,7 @@ on_activate(
 	gtk_window_set_title(window, "Push demo");
 	gtk_window_set_child(window, box);
 	gtk_window_present(window);
+	share_word();
 	note("window", "shown");
 	libreios_push_set_handler(on_message, message);
 	libreios_push_get_token_async(NULL, on_token, token);

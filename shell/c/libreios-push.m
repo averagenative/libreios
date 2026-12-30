@@ -101,6 +101,16 @@ libreios_push_set_handler(
 	}
 }
 
+gchar *
+libreios_push_get_group_dir(void)
+{
+	NSString *group = [NSBundle.mainBundle objectForInfoDictionaryKey:@"LibreiosGroup"];
+	NSURL *dir = group != nil ?
+		[NSFileManager.defaultManager containerURLForSecurityApplicationGroupIdentifier:group] : nil;
+
+	return g_strdup(dir.fileSystemRepresentation);
+}
+
 void
 libreios_push_deliver_token(
 	const gchar	*token,

@@ -17,6 +17,11 @@ readonly CA_SHA256=e356a5219f234da64b8589947e3a6f1ed9fc0906358c8d354d804bf3c0ff2
 readonly GLSLANG=16.7.0
 readonly GLSLANG_SHA256=68b6beb0d4575fdac61b0530a46a427993543124f751fd08954048b4bf6ec04e
 
+readonly DAV1D=1.6.0
+readonly DAV1D_SHA256=bf6e056c1260cd0de03bacc41a49c738809750c7c3544ec2629070dc512562b7
+readonly FFMPEG=9.0.3
+readonly FFMPEG_SHA256=ca9648b3add91f598ae8fecdddc18d8e58adc210efff22fd14a3ed39664aa7da
+
 die() {
 	printf '%s: %s\n' "$(basename "$0")" "$1" >&2
 	exit 1
@@ -44,6 +49,56 @@ build_shader_compiler() {
 		-DCMAKE_BUILD_TYPE=Release -DENABLE_OPT=OFF -DENABLE_HLSL=OFF -DGLSLANG_TESTS=OFF -DBUILD_SHARED_LIBS=OFF
 	"$out/tools/bin/ninja" -C "$work/build" -j "${LIBREIOS_JOBS:-$jobs}" glslang-standalone
 	cp "$work/build/StandAlone/glslang" "$out/tools/bin/glslang"
+}
+
+# What plays the films and sounds that iOS cannot, as Matroska and Ogg: only the
+# parts that read and decode, and nothing that opens an address. libreios-media
+# is built with them; they are in a directory of their own, and the prefix gets
+# a copy.
+fetch_source() { # NAME VERSION SHA256 URL
+	local archive=$out/build/$1-$2.tar.xz
+	[[ -d $out/build/$1-$2 ]] && return
+	curl -fsSL -o "$archive" "$4" || die "cannot download $1"
+	printf '%s  %s\n' "$3" "$archive" | shasum -a 256 -c --quiet - || die "the checksum of $1 is wrong"
+	tar -xJf "$archive" -C "$out/build"
+}
+
+build_decoders() {
+	local target=$1 work=$out/build/$1-ffmpeg to=$out/ffmpeg/$1 sdk triple arch asm=() cc
+	local demuxers=aac,ac3,aiff,amr,ape,asf,avi,caf,eac3,flac,flv,matroska,mov,mp3,mpegps,mpegts,mpegvideo,ogg,wav,wv
+	local video=av1,flv,h263,h264,hevc,libdav1d,mjpeg,mpeg1video,mpeg2video,mpeg4,msmpeg4v1,msmpeg4v2,msmpeg4v3,theora,vc1,vp8,vp9,wmv1,wmv2,wmv3
+	local audio=aac,aac_latm,ac3,adpcm_ima_wav,adpcm_ms,alac,amrnb,amrwb,ape,dca,eac3,flac,mlp,mp2,mp3,opus,truehd,vorbis,wavpack,wmapro,wmav1,wmav2
+	local pcm=pcm_alaw,pcm_f32be,pcm_f32le,pcm_f64le,pcm_mulaw,pcm_s16be,pcm_s16le,pcm_s24be,pcm_s24le,pcm_s32be,pcm_s32le,pcm_u8
+	[[ -f $to/lib/pkgconfig/libavformat.pc ]] && return
+	sdk=$(sed -n "s/^sdk = '\(.*\)'/\1/p" "$here/../shell/cross/$target.ini")
+	triple=$(sed -n "s/^triple = '\(.*\)'/\1/p" "$here/../shell/cross/$target.ini")
+	arch=${triple%%-*}
+	cc="xcrun --sdk $sdk clang -target $triple"
+	# the assembly for Intel needs nasm, and only the simulator would run it
+	[[ $arch == x86_64 ]] && asm=(--disable-x86asm)
+	rm -rf "$work" "$to" "$work-dav1d"
+	mkdir -p "$work" "$to"
+	meson setup "$work-dav1d" "$out/build/dav1d-$DAV1D" --prefix "$to" --libdir lib \
+		--cross-file "$out/pkgconfig-$target.ini" --cross-file "$here/../shell/cross/$target.ini" \
+		--cross-file "$here/../shell/cross/ios.ini" --cross-file "$out/paths.ini" \
+		-Ddefault_library=static -Dbuildtype=release -Dpkgconfig.relocatable=true \
+		-Denable_tools=false -Denable_tests=false "-Denable_asm=$([[ $arch == arm64 ]] && echo true || echo false)"
+	meson install -C "$work-dav1d"
+	(
+		cd "$work"
+		PKG_CONFIG_LIBDIR=$to/lib/pkgconfig "$out/build/ffmpeg-$FFMPEG/configure" --prefix="$APP_PREFIX" \
+			--enable-cross-compile --target-os=darwin --arch="$arch" --cc="$cc" --as="$cc" --pkg-config=pkg-config \
+			--extra-cflags="-ffile-prefix-map=$out=libreios" ${asm[@]+"${asm[@]}"} \
+			--enable-pic --disable-shared --enable-static --disable-debug --disable-programs --disable-doc \
+			--disable-autodetect --disable-network --disable-everything --disable-avdevice --disable-avfilter \
+			--enable-pthreads --enable-zlib --enable-libdav1d --enable-videotoolbox \
+			--enable-hwaccel=h264_videotoolbox,hevc_videotoolbox,av1_videotoolbox \
+			--enable-protocol=file --enable-demuxer="$demuxers" --enable-decoder="$video,$audio,$pcm"
+		make -j "${LIBREIOS_JOBS:-$jobs}"
+		make install DESTDIR="$work/stage"
+	)
+	cp -R "$work/stage$APP_PREFIX/" "$to/"
+	sed -i '' "s|^prefix=.*|prefix=\${pcfiledir}/../..|; s|=$APP_PREFIX/|=\${prefix}/|; s| -L$out/[^ ]*||g" "$to"/lib/pkgconfig/lib{av,sw}*.pc
 }
 
 # No library of Homebrew can satisfy a dependency, also not when ninja runs
@@ -86,7 +141,7 @@ setup_target() {
 		prefix=$out/prefix/host
 		options=(--native-file "$here/host.ini")
 	else
-		options=(--cross-file "$out/pkgconfig.ini"
+		options=(--cross-file "$out/pkgconfig-$target.ini"
 			--cross-file "$here/../shell/cross/$target.ini"
 			--cross-file "$here/../shell/cross/ios.ini"
 			--cross-file "$out/paths.ini"
@@ -107,6 +162,8 @@ build_target() {
 		mkdir -p "$out/stage/$target" "$out/prefix/$target"
 		ln -sfn "$out/prefix/$target" "$out/stage/$target$APP_PREFIX"
 		meson install -C "$out/build/$target" --quiet --destdir "$out/stage/$target"
+		cp -R "$out/ffmpeg/$target/" "$out/prefix/$target/"
+		touch "$out/prefix/$target/built"
 	fi
 }
 
@@ -123,7 +180,7 @@ compile_target() {
 }
 
 main() {
-	local targets=("$@") target sim
+	local targets=("$@") target sim status
 	sim=iphonesimulator-$(uname -m)
 	((${#targets[@]} > 0)) || targets=(host "$sim" iphoneos-arm64)
 	for target in "${targets[@]}"; do
@@ -137,7 +194,6 @@ main() {
 	# the installation of GLib for iOS runs tools of this Mac's GLib
 	export PATH=$out/tools/bin:$out/prefix/host/bin:$PATH
 	command -v pkg-config >/dev/null || die "pkg-config is not installed (brew install pkgconf)"
-	printf "[properties]\npkg_config_libdir = ['%s']\n" "$out/no-pkgconfig" >"$out/pkgconfig.ini"
 	short_paths
 	fetch_certificates
 	printf 'build the shader compiler\n'
@@ -148,6 +204,20 @@ main() {
 			configure_target host
 			compile_target host
 		fi
+	done
+	fetch_source dav1d "$DAV1D" "$DAV1D_SHA256" \
+		"https://downloads.videolan.org/pub/videolan/dav1d/$DAV1D/dav1d-$DAV1D.tar.xz"
+	fetch_source ffmpeg "$FFMPEG" "$FFMPEG_SHA256" "https://ffmpeg.org/releases/ffmpeg-$FFMPEG.tar.xz"
+	for target in "${targets[@]}"; do
+		[[ $target == host ]] && continue
+		printf "[properties]\npkg_config_libdir = ['%s']\n" "$out/ffmpeg/$target/lib/pkgconfig" >"$out/pkgconfig-$target.ini"
+		printf 'build the decoders for %s\n' "$target"
+		# not in a condition: bash would go on after an error
+		set +e
+		(set -e; build_decoders "$target") >"$out/build/$target-ffmpeg.log" 2>&1
+		status=$?
+		set -e
+		((status == 0)) || die "building the decoders failed; see $out/build/$target-ffmpeg.log"
 	done
 	# downloads share one directory: configure one target after the other
 	for target in "${targets[@]}"; do

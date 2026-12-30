@@ -19,9 +19,8 @@
 
 #include "config.h"
 
-#include "gtkiosmediafileprivate.h"
+#include "gtkiosplayerprivate.h"
 
-#include "gtkmediafileprivate.h"
 #include "gtksnapshot.h"
 
 #import <AVFoundation/AVFoundation.h>
@@ -29,30 +28,17 @@
 
 /* GtkMediaFile with the player of iOS. It plays the sound by itself; its
  * pictures are copied into textures, at most one for each frame of the screen.
+ * A file that iOS cannot play, as Matroska, goes to GtkIOSDecoder.
  *
  * All calls come on the main thread, which GTK and UIKit share. */
 
 #define LARGEST_SIDE 1920 /* of a picture, in pixels */
 
-@class GtkIOSPlayer;
-
-struct _GtkIOSMediaFile
-{
-  GtkMediaFile parent_instance;
-
-  gpointer player; /* a GtkIOSPlayer, retained; NULL when closed */
-  GdkTexture *texture;
-  int width, height;
-};
-
-@interface GtkIOSPlayer : NSObject
-@property (nonatomic) GtkIOSMediaFile *stream; /* NULL when closed */
+@interface GtkIOSPlayer ()
+@property (nonatomic) CADisplayLink *link;
 @property (nonatomic) AVPlayer *player;
 @property (nonatomic) AVPlayerItem *item;
 @property (nonatomic) AVPlayerItemVideoOutput *output;
-@property (nonatomic) CADisplayLink *link;
-@property (nonatomic) NSURL *copied;       /* a file to delete */
-@property (nonatomic) GCancellable *cancellable;
 @property (nonatomic) int waiting;         /* frames to look for a new picture while paused */
 @property (nonatomic) BOOL watching;
 @property (nonatomic) int seeks;
@@ -118,6 +104,28 @@ get_ending (const guchar *data,
                           "%s", error != nil ? error.localizedDescription.UTF8String : "iOS cannot play this file");
 }
 
+/* another player for the same file, if it is one */
+- (void)decode:(NSURL *)url error:(NSError *)error
+{
+  GtkIOSMediaFile *file = self.stream;
+  GtkIOSDecoder *decoder;
+
+  if (!url.fileURL || !GtkIOSDecoder.isAvailable)
+    {
+      [self fail:error];
+      return;
+    }
+  decoder = [GtkIOSDecoder new];
+  decoder.stream = file;
+  decoder.cancellable = g_cancellable_new ();
+  decoder.copied = self.copied;
+  self.copied = nil;
+  [self close];
+  CFRelease (file->player);
+  file->player = (void *) CFBridgingRetain (decoder);
+  [decoder openURL:url];
+}
+
 - (void)openURL:(NSURL *)url
 {
   AVURLAsset *asset = [AVURLAsset URLAssetWithURL:url options:nil];
@@ -137,9 +145,17 @@ get_ending (const guchar *data,
   if ([asset statusOfValueForKey:@"tracks" error:&error] != AVKeyValueStatusLoaded ||
       [asset statusOfValueForKey:@"playable" error:&error] != AVKeyValueStatusLoaded || !asset.playable)
     {
-      [self fail:error];
+      [self decode:asset.URL error:error];
       return;
     }
+  /* iOS would play a film without the pictures or the sound it does not know */
+  for (AVAssetTrack *part in asset.tracks)
+    if (([part.mediaType isEqualToString:AVMediaTypeVideo] || [part.mediaType isEqualToString:AVMediaTypeAudio]) &&
+        !part.decodable && asset.URL.fileURL && GtkIOSDecoder.isAvailable)
+      {
+        [self decode:asset.URL error:nil];
+        return;
+      }
 
   self.item = [AVPlayerItem playerItemWithAsset:asset];
   track = [asset tracksWithMediaType:AVMediaTypeVideo].firstObject;
@@ -215,14 +231,26 @@ get_ending (const guchar *data,
     [self look];
 }
 
-/* iOS stops the player for a call, and a film in the background */
-- (void)rateChanged
+- (void)pauseIfStopped
 {
   GtkMediaStream *stream = GTK_MEDIA_STREAM (self.stream);
 
-  if (self.player.rate == 0 && gtk_media_stream_get_playing (stream) && self.seeks == 0 &&
-      CMTimeCompare (self.item.currentTime, self.item.duration) < 0)
+  if (self.stream != NULL && self.player.rate == 0 && self.seeks == 0 && gtk_media_stream_get_playing (stream))
     gtk_media_stream_pause (stream);
+}
+
+/* iOS stops the player for a call, and a film in the background */
+- (void)rateChanged
+{
+  CMTime left = CMTimeSubtract (self.item.duration, self.item.currentTime);
+
+  if (CMTIME_IS_NUMERIC (left) && CMTimeGetSeconds (left) < 0.5)
+    /* most likely the end: the length of some sounds is only a guess, and
+     * they end before it. The word of the end comes a little later */
+    dispatch_after (dispatch_time (DISPATCH_TIME_NOW, NSEC_PER_SEC / 2), dispatch_get_main_queue (),
+                    ^{ [self pauseIfStopped]; });
+  else
+    [self pauseIfStopped];
 }
 
 - (void)ended:(NSNotification *)notification
@@ -292,7 +320,7 @@ get_ending (const guchar *data,
   [self updateHeard:gtk_media_stream_get_playing (stream)];
 }
 
-- (void)play
+- (void)prepareSound
 {
   GtkMediaStream *stream = GTK_MEDIA_STREAM (self.stream);
   BOOL sound = gtk_media_stream_has_audio (stream) && !gtk_media_stream_get_muted (stream);
@@ -301,6 +329,13 @@ get_ending (const guchar *data,
   if (!sound && heard.count == 0 && !is_recording ())
     [AVAudioSession.sharedInstance setCategory:AVAudioSessionCategoryAmbient error:nil];
   [self updateHeard:YES];
+}
+
+- (void)play
+{
+  GtkMediaStream *stream = GTK_MEDIA_STREAM (self.stream);
+
+  [self prepareSound];
   if (gtk_media_stream_get_ended (stream))
     {
       self.seeks++;

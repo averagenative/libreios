@@ -45,6 +45,8 @@ An app contains only the libraries that its program links.
 | libqrencode | 4.1.1 | LGPL-2.1-or-later | github.com/fukuchi; our Meson file |
 | libxml2 | 2.15.4 | MIT | gnome.org |
 | libyaml | 0.2.5 | MIT | pyyaml.org |
+| FFmpeg | 9.0.3 | LGPL-2.1-or-later | ffmpeg.org; only what reads and decodes, without the network and the GPL parts |
+| dav1d | 1.6.0 | BSD-2-Clause | videolan.org |
 
 zlib is the one of iOS. The backend's own files in `packagefiles/gtk-ios` are
 LGPL-2.1-or-later, as GTK is; those with parts of gtk!10910 by taozuhong say so.

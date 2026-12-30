@@ -802,6 +802,20 @@ on_media(
 	save_state();
 }
 
+/* How many pictures of the film were shown */
+static void
+on_picture(
+	GdkPaintable	*stream,
+	gpointer	 user_data
+)
+{
+	static gint pictures;
+
+	(void)stream;
+	(void)user_data;
+	g_key_file_set_integer(state, "demo", "media-pictures", ++pictures);
+}
+
 /* A film with sound from the program's resources; "broken" is no film */
 static void
 on_video(
@@ -820,17 +834,21 @@ on_video(
 		stream = gtk_media_file_new_for_input_stream(text);
 		g_object_unref(text);
 	} else if (g_getenv("GTK_DEMO_VIDEO") != NULL) {
-		/* any file or address, again and again */
-		GFile *file = g_file_new_for_commandline_arg(g_getenv("GTK_DEMO_VIDEO"));
+		/* any address or file, also by its place in the home of the app, again and again */
+		GFile *file = g_file_new_for_commandline_arg_and_cwd(g_getenv("GTK_DEMO_VIDEO"), g_get_home_dir());
 
 		stream = gtk_media_file_new_for_file(file);
 		gtk_video_set_loop(GTK_VIDEO(video), TRUE);
 		gtk_media_stream_play(stream);
 		g_object_unref(file);
+	} else if (g_str_equal(g_action_get_name(G_ACTION(action)), "matroska")) {
+		/* the same film as iOS cannot play it: Matroska with VP9 and Opus */
+		stream = gtk_media_file_new_for_resource("/org/libreios/gtkdemo/clip.mkv");
 	} else {
 		stream = gtk_media_file_new_for_resource("/org/libreios/gtkdemo/clip.mp4");
 	}
 	g_signal_connect(stream, "notify", G_CALLBACK(on_media), NULL);
+	g_signal_connect(stream, "invalidate-contents", G_CALLBACK(on_picture), NULL);
 	gtk_video_set_media_stream(GTK_VIDEO(video), stream);
 	gtk_window_set_child(gtk_application_get_active_window(app), video);
 	on_media(G_OBJECT(stream), NULL, NULL);
@@ -1581,6 +1599,7 @@ on_activate(
 	g_menu_append(menu, "Notify", "app.notify");
 	g_menu_append(menu, "Withdraw", "app.withdraw");
 	g_menu_append(menu, "Video", "app.video");
+	g_menu_append(menu, "Matroska film", "app.matroska");
 	g_menu_append(menu, "Broken film", "app.broken");
 #ifdef HAVE_RECORD
 	g_menu_append(menu, "Record", "app.record");
@@ -1686,6 +1705,7 @@ main(
 		{ "touched", on_touched, "s", NULL, NULL, { 0 } },
 		{ "withdraw", on_withdraw, NULL, NULL, NULL, { 0 } },
 		{ "video", on_video, NULL, NULL, NULL, { 0 } },
+		{ "matroska", on_video, NULL, NULL, NULL, { 0 } },
 		{ "broken", on_video, NULL, NULL, NULL, { 0 } },
 #ifdef HAVE_RECORD
 		{ "record", on_record, NULL, NULL, NULL, { 0 } },

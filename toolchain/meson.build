@@ -73,6 +73,29 @@ if meson.is_cross_build()
     libraries: ['-framework', 'AVFAudio', '-framework', 'UIKit', '-framework', 'Foundation'],
   )
 
+  # FFmpeg, from build.sh: only a program that asks for this library gets it
+  codecs = ['libavformat', 'libavcodec', 'libswscale', 'libswresample', 'libavutil']
+  codec_deps = []
+  foreach name : codecs
+    codec_deps += dependency(name)
+  endforeach
+  media = static_library('libreios-media', '../shell/c/libreios-media.m',
+    objc_args: '-fobjc-arc', dependencies: [dependency('glib-2.0')] + codec_deps, install: true)
+  install_headers('../shell/c/libreios-media.h', subdir: 'libreios')
+  frameworks = []
+  foreach name : ['AVFoundation', 'CoreMedia', 'CoreVideo', 'VideoToolbox', 'QuartzCore', 'UIKit', 'Foundation']
+    frameworks += ['-framework', name]
+  endforeach
+  import('pkgconfig').generate(
+    name: 'libreios-media',
+    description: 'Films and sounds that iOS cannot play, as Matroska and Ogg',
+    version: meson.project_version(),
+    subdirs: 'libreios',
+    requires: ['glib-2.0'] + codecs,
+    # also for a program that does not call it: GTK does
+    libraries: ['-L${libdir}', '-Wl,-u,_libreios_media_new', '-llibreios-media'] + frameworks,
+  )
+
   permissions = static_library('libreios', '../shell/c/libreios.m',
     objc_args: '-fobjc-arc', dependencies: dependency('gio-2.0'), install: true)
   install_headers('../shell/c/libreios.h', subdir: 'libreios')

@@ -386,6 +386,17 @@ write_pkg_config(
 	return ok;
 }
 
+static gboolean
+is_newer(
+	const gchar	*file,
+	const gchar	*than
+)
+{
+	GStatBuf a, b;
+
+	return g_stat(file, &a) == 0 && g_stat(than, &b) == 0 && a.st_mtime > b.st_mtime;
+}
+
 static gchar *
 build_make(
 	const LiConfig	*config,
@@ -510,13 +521,19 @@ build_meson(
 	gchar *meson = g_build_filename(paths->home, "tools", "bin", "meson", NULL);
 	GPtrArray *argv = g_ptr_array_new();
 	gchar *program = NULL;
+	gchar *built = g_build_filename(prefix, "built", NULL);
 	gboolean ok = g_file_set_contents(cross_app, text, -1, error) &&
 		write_compiler(paths, cc, "clang", target, error) && write_compiler(paths, cxx, "clang++", target, error);
+	gboolean configured = g_file_test(ninja, G_FILE_TEST_EXISTS);
+	/* Meson keeps what the libraries needed when it was set up */
+	gboolean outdated = configured && is_newer(built, ninja);
 	guint i;
 
-	if (ok && !g_file_test(ninja, G_FILE_TEST_EXISTS)) {
+	if (ok && (!configured || outdated)) {
 		g_ptr_array_add(argv, meson);
 		g_ptr_array_add(argv, (gpointer)"setup");
+		if (outdated)
+			g_ptr_array_add(argv, (gpointer)"--wipe");
 		g_ptr_array_add(argv, build);
 		g_ptr_array_add(argv, (gpointer)paths->source);
 		g_ptr_array_add(argv, (gpointer)"--cross-file");
@@ -544,6 +561,7 @@ build_meson(
 	g_free(cross_ios);
 	g_free(cross_target);
 	g_free(prefix);
+	g_free(built);
 	g_free(ninja);
 	g_free(build);
 	return program;

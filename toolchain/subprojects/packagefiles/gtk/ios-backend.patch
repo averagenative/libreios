@@ -1923,20 +1923,22 @@
  
 --- a/gtk/meson.build
 +++ b/gtk/meson.build
-@@ -985,6 +985,12 @@
+@@ -985,6 +985,14 @@
    gtk_sources += gtk_use_wayland_or_x11_c_sources
  endif
  
 +if ios_enabled
-+  gtk_sources += files('gtkfilechoosernativeios.c', 'gtkimcontextios.c', 'gtkios.c', 'gtkiosmediafile.c', 'gtkprintios.c')
++  gtk_sources += files('gtkfilechoosernativeios.c', 'gtkimcontextios.c', 'gtkios.c', 'gtkiosdecoder.c', 'gtkiosmediafile.c', 'gtkprintios.c')
 +  gtk_cargs += ['-xobjective-c', '-fobjc-arc']
 +  gtk_deps += [dependency('appleframeworks', modules: ['AVFoundation', 'CoreMedia', 'CoreVideo', 'Foundation', 'PhotosUI', 'QuartzCore', 'UIKit', 'UniformTypeIdentifiers'])]
++  # libreios-media.h: a program may be linked with it, GTK is not
++  gtk_cargs += ['-I' + meson.project_source_root() / '../../../shell/c']
 +endif
 +
  if pangoft_dep.found()
    gtk_deps += pangoft_dep
  endif
-@@ -1072,18 +1078,27 @@
+@@ -1072,18 +1080,27 @@
    gnu_symbol_visibility: symbol_visibility,
  )
  

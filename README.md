@@ -112,6 +112,12 @@ web:
   sentence. The functions are those of LibreDroid's `libredroid.h`.
 - To record sound, link `libreios-record` (pkg-config), see
   `<libreios-record.h>`, and say what for in `app.microphone`, one sentence.
+- To play Matroska, WebM, AVI, Ogg and other files that iOS cannot, link
+  `libreios-media` (pkg-config): in Meson `dependency('libreios-media', required:
+  false)`. `GtkVideo` and `GtkMediaFile` then play them, and the program stays as
+  it is. A program without GTK calls `<libreios-media.h>`. It adds about 8 MB, with
+  FFmpeg (LGPL-2.1-or-later) and dav1d, plays files and not addresses, and shows no
+  subtitles.
 - To get messages of a server, link `libreios-push` (pkg-config), see
   `<libreios-push.h>`, and set `app.push` to `development` or `production`. The
   App ID and the provisioning profile need push as well. `examples/push-demo` has
@@ -206,7 +212,8 @@ What works, tested in the simulator:
 - gestures with several fingers, as `GtkGestureZoom` for a pinch
 - drag and drop, in a program and to and from other apps: hold a `GtkDragSource`
   until it lifts
-- `GtkVideo` and `GtkMediaFile`, for what iOS can play, as H.264 with AAC
+- `GtkVideo` and `GtkMediaFile`, for what iOS can play, as MP4 with H.264. Link
+  `libreios-media` for the rest, as Matroska, WebM, AVI and Ogg
 - `GNotification`, with its buttons; a touch also starts an app that has ended.
   iOS asks for the permission at the first one
 - TLS in GIO: add `dependency('libreios-tls', required: false)` to the program's

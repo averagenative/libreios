@@ -2,5 +2,6 @@
 <gresources>
   <gresource prefix="/org/libreios/gtkdemo">
     <file>clip.mp4</file>
+    <file>clip.mkv</file>
   </gresource>
 </gresources>

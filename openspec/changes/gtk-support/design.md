@@ -402,6 +402,25 @@ start of the simulator were lost once. Dictation needs a phone.
 - Resources and streams are copied into a temporary file; iOS plays only files
   and addresses.
 
+### Films that iOS cannot play
+
+People send Matroska and WebM, and voice messages in Ogg; `AVPlayer` opens none of
+them. `GtkIOSMediaFile` still asks iOS first. If it refuses the file, or knows only
+its sound or only its pictures, `libreios-media` takes over, if the program is linked
+with it. That library knows nothing of GTK: other programs call it from C, and
+`GtkIOSDecoder` looks for its functions when it needs them. An app without it does
+not get larger.
+
+- FFmpeg reads and decodes on a thread. H.264, HEVC and AV1 go to VideoToolbox;
+  dav1d decodes AV1 on phones without it. All else is decoded in software.
+- `AVSampleBufferRenderSynchronizer` plays the sound and is the clock for the
+  pictures. A phone that is too slow leaves out pictures; the sound goes on.
+- *Instead of GStreamer:* some twenty libraries more, for the same formats.
+- *Instead of rewriting the file as MP4:* that needs the space twice, and VP9 would
+  have to be decoded and encoded before the first picture.
+- FFmpeg is built without any protocol but files, and without the formats that are
+  lists of addresses: a film that somebody sent cannot make the app ask a server.
+
 ## Results: VoiceOver
 
 - accesskit-c 0.24.0 with its iOS adapter, one for the view of each GTK window.

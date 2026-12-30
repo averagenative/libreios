@@ -53,6 +53,7 @@ echo "$rights" | plutil -extract get-task-allow raw - | grep -q false || fail "a
 echo "$rights" | plutil -extract application-identifier raw - | grep -qx TEAM000000.org.libreios.release || fail "app id"
 [ "$(get CFBundleVersion)" = 7 ] && [ "$(get CFBundleShortVersionString)" = 1.2.0 ] || fail "version"
 [ "$(get DTPlatformName)" = iphoneos ] || fail "no DTPlatformName"
+[ "$(get UIRequiredDeviceCapabilities.0)" = arm64 ] || fail "arm64 is not required"
 echo "$(get DTXcode)" | grep -Eq '^[0-9]{4}$' || fail "DTXcode $(get DTXcode)"
 plutil -extract NSPrivacyAccessedAPITypes.0.NSPrivacyAccessedAPITypeReasons.0 raw "$app/PrivacyInfo.xcprivacy" |
 	grep -qx C617.1 || fail "privacy manifest"

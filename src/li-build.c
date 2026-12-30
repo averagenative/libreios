@@ -133,6 +133,17 @@ plist_end(GString *text)
 	return g_string_free(text, FALSE);
 }
 
+/* the App Store refuses a program for arm64 alone that does not say so */
+static void
+add_capabilities(
+	GString		*plist,
+	const Target	*target
+)
+{
+	if (g_str_equal(target->platform, "iPhoneOS"))
+		g_string_append(plist, "\t<key>UIRequiredDeviceCapabilities</key><array><string>arm64</string></array>\n");
+}
+
 gchar *
 li_info_plist(
 	const LiConfig	*config,
@@ -155,6 +166,7 @@ li_info_plist(
 	plist_string(text, "MinimumOSVersion", MIN_IOS);
 	g_string_append_printf(text, "\t<key>CFBundleSupportedPlatforms</key><array><string>%s</string></array>\n",
 		found->platform);
+	add_capabilities(text, found);
 	g_string_append(text,
 		"\t<key>LSRequiresIPhoneOS</key><true/>\n"
 		"\t<key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>\n"
@@ -980,6 +992,7 @@ add_push_helper(
 		"\t<key>NSExtension</key><dict>"
 		"<key>NSExtensionPointIdentifier</key><string>com.apple.usernotifications.service</string>"
 		"<key>NSExtensionPrincipalClass</key><string>LiPushHelper</string></dict>\n", target->platform);
+	add_capabilities(plist, target);
 	g_mkdir_with_parents(dir, 0755);
 	if (ok)
 		ok = write_file(dir, "Info.plist", plist_end(plist), error);

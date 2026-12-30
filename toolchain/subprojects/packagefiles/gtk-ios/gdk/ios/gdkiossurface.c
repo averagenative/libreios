@@ -66,6 +66,10 @@ G_DEFINE_TYPE (GdkIOSSurface, gdk_ios_surface, GDK_TYPE_SURFACE)
  * which nothing changes does not wake up. */
 static GList *awaiting_surfaces;
 static CADisplayLink *display_link;
+/* It stops a moment after the last frame: started anew for each frame of an
+ * animation, it misses some, and the screen does not get to its full rate. */
+#define IDLE_TICKS 12
+static int idle_ticks;
 
 static void
 frame_shown (GdkIOSSurface *self,
@@ -94,11 +98,12 @@ frame_shown (GdkIOSSurface *self,
   gint64 time = (gint64) (link.timestamp * 1e9);
   gint64 interval = (gint64) ((link.targetTimestamp - link.timestamp) * 1e9);
 
+  idle_ticks = surfaces != NULL ? 0 : idle_ticks + 1;
   for (GList *l = surfaces; l != NULL; l = l->next)
     frame_shown (l->data, time, interval);
   g_list_free_full (surfaces, g_object_unref);
 
-  link.paused = awaiting_surfaces == NULL;
+  link.paused = awaiting_surfaces == NULL && idle_ticks >= IDLE_TICKS;
 }
 @end
 
@@ -119,6 +124,8 @@ _gdk_ios_surface_frame_drawn (GdkIOSSurface *self)
     {
       display_link = [CADisplayLink displayLinkWithTarget:[GdkIOSDisplayLinkTarget new]
                                                  selector:@selector (fired:)];
+      if (UIScreen.mainScreen.maximumFramesPerSecond > 60)
+        display_link.preferredFrameRateRange = CAFrameRateRangeMake (80, 120, 120);
       [display_link addToRunLoop:[NSRunLoop mainRunLoop] forMode:NSRunLoopCommonModes];
     }
 
@@ -126,6 +133,28 @@ _gdk_ios_surface_frame_drawn (GdkIOSSurface *self)
   awaiting_surfaces = g_list_prepend (awaiting_surfaces, g_object_ref (self));
   gdk_surface_freeze_updates (surface);
   display_link.paused = NO;
+}
+
+/* An app that is not on the screen must not use the GPU: iOS refuses the
+ * work, and Vulkan's device is lost for good. What changes meanwhile is drawn
+ * when the app is back. */
+void
+_gdk_ios_surface_set_in_background (GdkIOSSurface *self,
+                                    gboolean       in_background)
+{
+  GdkSurface *surface = GDK_SURFACE (self);
+
+  for (GList *l = surface->children; l != NULL; l = l->next)
+    _gdk_ios_surface_set_in_background (l->data, in_background);
+
+  if (self->in_background == in_background || GDK_SURFACE_DESTROYED (surface))
+    return;
+
+  self->in_background = in_background;
+  if (in_background)
+    gdk_surface_freeze_updates (surface);
+  else
+    gdk_surface_thaw_updates (surface);
 }
 
 /* A hidden surface shows no frame to wait for */

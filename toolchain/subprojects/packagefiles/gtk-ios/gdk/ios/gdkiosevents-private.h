@@ -32,6 +32,7 @@ void _gdk_ios_events_get_pointer_state (double *x,
                                         GdkModifierType *state);
 void _gdk_ios_events_forget_surface (GdkIOSSurface *surface);
 
+gboolean _gdk_ios_events_is_pressed (void);
 void _gdk_ios_events_deliver_touch (GdkEventType type,
                                     gpointer finger,
                                     double seconds,

@@ -57,6 +57,13 @@ _gdk_ios_events_get_pointer_state (double *x,
 /* finger -> the surface that it came down on, which gets all its events */
 static GHashTable *fingers;
 
+/* Is a finger or a button of the mouse down? */
+gboolean
+_gdk_ios_events_is_pressed (void)
+{
+  return (fingers != NULL && g_hash_table_size (fingers) > 0) || button_modifiers != 0;
+}
+
 void
 _gdk_ios_events_forget_surface (GdkIOSSurface *surface)
 {

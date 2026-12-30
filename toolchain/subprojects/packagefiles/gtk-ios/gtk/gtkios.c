@@ -45,6 +45,7 @@
 #include "gdk/ios/gdkiosdnd-private.h"
 #include "gdk/ios/gdkiosroot-private.h"
 #include "gdk/ios/gdkiostextinput-private.h"
+#include "gtkimcontextiosprivate.h"
 
 #import <UIKit/UIKit.h>
 
@@ -424,6 +425,15 @@ gtk_ios_lift (GdkSurface       *surface,
   return FALSE;
 }
 
+static void
+paste_into_focus (void)
+{
+  GtkWidget *widget = gtk_im_context_ios_get_active_widget ();
+
+  if (widget != NULL)
+    gtk_widget_activate_action (widget, "clipboard.paste", NULL);
+}
+
 /* The cursor and the selection in the blue of iOS, and a handle that is seen on
  * light and dark. Below the priority of a program, which can change it. */
 void
@@ -445,6 +455,7 @@ gtk_ios_add_style (GdkDisplay *display)
   g_object_unref (provider);
 
   _gdk_ios_dnd_set_lift_func (gtk_ios_lift);
+  _gdk_ios_text_input_set_paste_func (paste_into_focus);
 }
 
 /* the selection or the cursor of a text widget, in the widget */
@@ -538,6 +549,43 @@ menu_owner_unmapped (GtkWidget *widget,
   _gdk_ios_text_menu_hide (widget);
 }
 
+/* the selection or the cursor, in the surface of WIDGET */
+static gboolean
+get_menu_area (GtkWidget    *widget,
+               GdkRectangle *result)
+{
+  GtkNative *native = gtk_widget_get_native (widget);
+  graphene_rect_t area;
+  graphene_point_t point;
+  double x, y;
+
+  if (native == NULL || !gtk_widget_get_mapped (widget) || !get_selection_area (widget, &area) ||
+      !gtk_widget_compute_point (widget, GTK_WIDGET (native), &area.origin, &point))
+    return FALSE;
+
+  gtk_native_get_surface_transform (native, &x, &y);
+  *result = (GdkRectangle) { point.x + x, point.y + y, area.size.width, area.size.height };
+  return TRUE;
+}
+
+static gboolean
+follow_text (GtkWidget     *widget,
+             GdkFrameClock *clock,
+             gpointer       unused)
+{
+  GdkRectangle area;
+
+  if (!_gdk_ios_text_menu_is_open (widget))
+    {
+      g_object_set_data (G_OBJECT (widget), "gtk-ios-menu-follows", NULL);
+      return G_SOURCE_REMOVE;
+    }
+  if (get_menu_area (widget, &area))
+    _gdk_ios_text_menu_move (gtk_native_get_surface (gtk_widget_get_native (widget)), &area, widget);
+
+  return G_SOURCE_CONTINUE;
+}
+
 /* The menu of iOS for the text of WIDGET, a GtkText or GtkTextView. */
 void
 gtk_ios_show_edit_menu (GtkWidget  *widget,
@@ -545,12 +593,9 @@ gtk_ios_show_edit_menu (GtkWidget  *widget,
 {
   GtkNative *native = gtk_widget_get_native (widget);
   GArray *items;
-  graphene_rect_t area;
-  graphene_point_t point;
-  double x, y;
+  GdkRectangle area;
 
-  if (native == NULL || !gtk_widget_get_mapped (widget) || !get_selection_area (widget, &area) ||
-      !gtk_widget_compute_point (widget, GTK_WIDGET (native), &area.origin, &point))
+  if (!get_menu_area (widget, &area))
     return;
 
   items = g_array_new (FALSE, FALSE, sizeof (GdkIOSMenuItem));
@@ -559,10 +604,13 @@ gtk_ios_show_edit_menu (GtkWidget  *widget,
     {
       g_signal_handlers_disconnect_by_func (widget, menu_owner_unmapped, NULL);
       g_signal_connect (widget, "unmap", G_CALLBACK (menu_owner_unmapped), NULL);
-      gtk_native_get_surface_transform (native, &x, &y);
-      _gdk_ios_text_menu_show (gtk_native_get_surface (native),
-                               &(GdkRectangle) { point.x + x, point.y + y, area.size.width, area.size.height },
+      _gdk_ios_text_menu_show (gtk_native_get_surface (native), &area,
                                (GdkIOSMenuItem *) items->data, items->len, activate_menu_item, widget);
+      if (g_object_get_data (G_OBJECT (widget), "gtk-ios-menu-follows") == NULL)
+        {
+          g_object_set_data (G_OBJECT (widget), "gtk-ios-menu-follows", GINT_TO_POINTER (TRUE));
+          gtk_widget_add_tick_callback (widget, follow_text, NULL, NULL);
+        }
     }
   for (guint i = 0; i < items->len; i++)
     {

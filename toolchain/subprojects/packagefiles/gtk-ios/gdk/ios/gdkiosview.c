@@ -152,6 +152,13 @@ is_typing (UIKey *key)
 
 - (void)touchesMoved:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event
 {
+  UITouch *touch = touches.anyObject;
+
+  /* The view ends where the keyboard begins. A finger that comes from above
+   * and goes on over the keyboard takes it away, as in other apps. */
+  if (event.allTouches.count == 1 && touch.type == UITouchTypeDirect && _gdk_ios_text_input_is_active () &&
+      [touch locationInView:self].y > CGRectGetMaxY (self.bounds) + 12)
+    _gdk_ios_text_input_hide_keyboard ();
   [self deliver:touches event:event touch:GDK_TOUCH_UPDATE pointer:GDK_MOTION_NOTIFY];
 }
 

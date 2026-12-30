@@ -225,6 +225,9 @@ press_key (guint keycode,
   _gdk_ios_events_deliver_key (GDK_KEY_RELEASE, keycode, keyval, 0);
 }
 
+/* pastes into the text that has the focus */
+static void (*paste_func) (void);
+
 @implementation GdkIOSTextInput
 
 @synthesize inputDelegate = _inputDelegate;
@@ -792,8 +795,13 @@ standard_action (SEL action)
   NSString *name = standard_action (action);
 
   /* without a menu, the keys of a keyboard go to GTK */
-  if (name != nil)
+  if (name != nil && self.menu_items != nil)
     return self.menu_items[name] != nil;
+  /* the keyboard offers a photo that was just copied */
+  if (action == @selector (paste:))
+    return paste_func != NULL && self.client != NULL && ![sender isKindOfClass:[UIKeyCommand class]];
+  if (name != nil)
+    return NO;
   return [super canPerformAction:action withSender:sender];
 }
 
@@ -815,7 +823,21 @@ standard_action (SEL action)
 
 - (void)paste:(id)sender
 {
-  [self activate:@"clipboard.paste"];
+  if (self.menu_items != nil)
+    [self activate:@"clipboard.paste"];
+  else if (paste_func != NULL)
+    paste_func ();
+}
+
+- (BOOL)canPasteItemProviders:(NSArray<NSItemProvider *> *)providers
+{
+  return paste_func != NULL && self.client != NULL;
+}
+
+/* what they hold is on the clipboard too */
+- (void)pasteItemProviders:(NSArray<NSItemProvider *> *)providers
+{
+  [self paste:nil];
 }
 
 - (void)selectAll:(id)sender
@@ -846,7 +868,7 @@ standard_action (SEL action)
 - (CGRect)editMenuInteraction:(UIEditMenuInteraction *)interaction
    targetRectForConfiguration:(UIEditMenuConfiguration *)configuration
 {
-  return self.menu_area;
+  return [self convertRect:self.menu_area fromView:(__bridge UIView *) _gdk_ios_root_get_root_view ()];
 }
 
 - (void)editMenuInteraction:(UIEditMenuInteraction *)interaction
@@ -939,6 +961,18 @@ ensure_text_input (void)
   [(__bridge UIView *) _gdk_ios_root_get_root_view () addSubview:text_input];
 }
 
+/* in the root view, as the view of the text input moves with its widget */
+static CGRect
+get_menu_area (GdkSurface         *surface,
+               const GdkRectangle *area)
+{
+  int x, y;
+
+  gdk_surface_get_origin (surface, &x, &y);
+
+  return CGRectMake (x - _gdk_ios_root_get_offset (surface) + area->x, y + area->y, area->width, area->height);
+}
+
 void
 _gdk_ios_text_menu_show (GdkSurface           *surface,
                          const GdkRectangle   *area,
@@ -949,7 +983,7 @@ _gdk_ios_text_menu_show (GdkSurface           *surface,
 {
   NSMutableDictionary *labels = [NSMutableDictionary new];
   NSMutableArray *order = [NSMutableArray new];
-  int x, y;
+  CGRect target;
 
   ensure_text_input ();
   move_text_input ();
@@ -967,13 +1001,28 @@ _gdk_ios_text_menu_show (GdkSurface           *surface,
   text_input.menu_callback = callback;
   text_input.menu_owner = owner;
   text_input.menu_closed = 0;
-  gdk_surface_get_origin (surface, &x, &y);
-  text_input.menu_area = [text_input convertRect:CGRectMake (x - _gdk_ios_root_get_offset (surface) + area->x, y + area->y, area->width, area->height)
-                                        fromView:(__bridge UIView *) _gdk_ios_root_get_root_view ()];
+  text_input.menu_area = get_menu_area (surface, area);
+  target = [text_input convertRect:text_input.menu_area fromView:(__bridge UIView *) _gdk_ios_root_get_root_view ()];
   [text_input.menu presentEditMenuWithConfiguration:
     [UIEditMenuConfiguration configurationWithIdentifier:nil
-                                             sourcePoint:CGPointMake (CGRectGetMidX (text_input.menu_area),
-                                                                      CGRectGetMinY (text_input.menu_area))]];
+                                             sourcePoint:CGPointMake (CGRectGetMidX (target),
+                                                                      CGRectGetMinY (target))]];
+}
+
+/* The text moved under its menu, as when the keyboard comes or goes */
+void
+_gdk_ios_text_menu_move (GdkSurface         *surface,
+                         const GdkRectangle *area,
+                         gpointer            owner)
+{
+  CGRect moved = get_menu_area (surface, area);
+
+  if (text_input == nil || text_input.menu_owner != owner || text_input.menu_closed != 0 ||
+      CGRectEqualToRect (moved, text_input.menu_area))
+    return;
+
+  text_input.menu_area = moved;
+  [text_input.menu updateVisibleMenuPositionAnimated:NO];
 }
 
 void
@@ -1037,14 +1086,40 @@ _gdk_ios_text_input_restyle (void)
     [text_input reloadInputViews];
 }
 
+/* The keyboard goes, and the text keeps the focus: a touch brings it back */
+void
+_gdk_ios_text_input_hide_keyboard (void)
+{
+  if (_gdk_ios_text_input_is_active ())
+    [(__bridge UIView *) _gdk_ios_root_get_root_view () becomeFirstResponder];
+}
+
+void
+_gdk_ios_text_input_set_paste_func (void (*func) (void))
+{
+  paste_func = func;
+}
+
+static guint hide_source;
+
 /* When the focus goes from one text widget to the next, the next one starts
- * before the main loop is idle, and the keyboard stays. */
+ * before the main loop is idle, and the keyboard stays.  A button takes the
+ * focus when it is pressed: without the keyboard the window is taller and the
+ * button may be elsewhere, so the keyboard stays until it is let go. */
 static gboolean
 hide_when_unused (gpointer unused)
 {
   if (text_input.client == NULL && text_input.isFirstResponder)
-    [(__bridge UIView *) _gdk_ios_root_get_root_view () becomeFirstResponder];
+    {
+      if (_gdk_ios_events_is_pressed ())
+        {
+          hide_source = g_timeout_add_full (G_PRIORITY_DEFAULT_IDLE, 30, hide_when_unused, NULL, NULL);
+          return G_SOURCE_REMOVE;
+        }
+      [(__bridge UIView *) _gdk_ios_root_get_root_view () becomeFirstResponder];
+    }
 
+  hide_source = 0;
   return G_SOURCE_REMOVE;
 }
 
@@ -1058,7 +1133,8 @@ _gdk_ios_text_input_stop (gpointer data)
   text_input.client_data = NULL;
   text_input.composed = nil;
   text_input.seen = nil;
-  g_idle_add (hide_when_unused, NULL);
+  if (hide_source == 0)
+    hide_source = g_idle_add (hide_when_unused, NULL);
 }
 
 gpointer

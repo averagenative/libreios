@@ -1479,6 +1479,42 @@ on_quit(
 	g_application_quit(user_data);
 }
 
+static int background_frames;
+
+static gboolean
+redraw(gpointer window)
+{
+	if (!gtk_window_is_suspended(window))
+		return G_SOURCE_REMOVE;
+	gtk_widget_queue_draw(window);
+	return G_SOURCE_CONTINUE;
+}
+
+static void
+on_painted(void)
+{
+	background_frames++;
+}
+
+/* A program changes while nobody looks, but iOS lets it draw nothing then */
+static void
+count_frames(GtkWidget *window)
+{
+	GdkFrameClock *clock = gtk_widget_get_frame_clock(window);
+	char text[16];
+
+	if (gtk_window_is_suspended(GTK_WINDOW(window)))
+	{
+		background_frames = 0;
+		g_signal_connect(clock, "paint", G_CALLBACK(on_painted), NULL);
+		g_timeout_add(50, redraw, window);
+		return;
+	}
+	g_signal_handlers_disconnect_by_func(clock, on_painted, NULL);
+	g_snprintf(text, sizeof text, "%d", background_frames);
+	note("background-frames", text);
+}
+
 static void
 on_suspended(
 	GObject		*window,
@@ -1489,6 +1525,7 @@ on_suspended(
 	(void)pspec;
 	(void)user_data;
 	note("suspended", gtk_window_is_suspended(GTK_WINDOW(window)) ? "yes" : "no");
+	count_frames(GTK_WIDGET(window));
 	/* the zone can have changed meanwhile */
 	note_clock();
 }

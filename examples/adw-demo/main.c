@@ -100,6 +100,16 @@ on_switch(
 }
 
 static void
+on_save(
+	AdwButtonRow *row,
+	gpointer      data
+){
+	(void)row;
+	(void)data;
+	note("saved", "yes");
+}
+
+static void
 on_preferences(
 	GSimpleAction	*action,
 	GVariant	*parameter,
@@ -111,6 +121,7 @@ on_preferences(
 	GtkWidget *group = adw_preferences_group_new();
 	GtkWidget *row = adw_switch_row_new();
 	GtkWidget *entry = adw_entry_row_new();
+	GtkWidget *save = adw_button_row_new();
 
 	(void)action;
 	(void)parameter;
@@ -120,6 +131,9 @@ on_preferences(
 	g_signal_connect(row, "notify::active", G_CALLBACK(on_switch), NULL);
 	adw_preferences_group_add(ADW_PREFERENCES_GROUP(group), row);
 	adw_preferences_group_add(ADW_PREFERENCES_GROUP(group), entry);
+	adw_preferences_row_set_title(ADW_PREFERENCES_ROW(save), "Save");
+	g_signal_connect(save, "activated", G_CALLBACK(on_save), NULL);
+	adw_preferences_group_add(ADW_PREFERENCES_GROUP(group), save);
 	adw_preferences_page_add(ADW_PREFERENCES_PAGE(page), ADW_PREFERENCES_GROUP(group));
 	adw_preferences_dialog_add(ADW_PREFERENCES_DIALOG(dialog), ADW_PREFERENCES_PAGE(page));
 	adw_dialog_present(dialog, GTK_WIDGET(gtk_application_get_active_window(app)));

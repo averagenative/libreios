@@ -17,7 +17,22 @@ touch Clicked 1
 expect state.clicks = 2
 background
 expect state.suspended = yes
+wait 2
 return
 expect state.suspended = no
+# iOS takes the GPU away from an app that draws when it is not seen
+expect state.background-frames = 0
 touch Clicked 2
 expect state.clicks = 3
+# with the keyboard; a finger that goes down over it takes it away
+tap 200 214
+expect keyboard.shown = 1
+background
+wait 2
+return
+expect state.background-frames = 0
+expect keyboard.shown = 1
+drag 200 440 200 760
+expect keyboard.shown = 0
+tap 200 214
+expect keyboard.shown = 1

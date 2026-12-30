@@ -74,6 +74,8 @@ void _gdk_ios_text_input_changed (gpointer                data);
 /* accept what is being composed */
 void _gdk_ios_text_input_finish  (gpointer                data);
 gboolean _gdk_ios_text_input_is_active (void);
+void     _gdk_ios_text_input_hide_keyboard (void);
+void     _gdk_ios_text_input_set_paste_func (void (*func) (void));
 void     _gdk_ios_text_input_restyle (void);
 /* the data of the last start(), NULL after stop() */
 gpointer _gdk_ios_text_input_get_client (void);
@@ -99,6 +101,9 @@ void     _gdk_ios_text_menu_show    (GdkSurface           *surface,
                                      const GdkIOSMenuItem *items,
                                      int                   n_items,
                                      GdkIOSMenuCallback    callback,
+                                     gpointer              owner);
+void     _gdk_ios_text_menu_move    (GdkSurface           *surface,
+                                     const GdkRectangle   *area,
                                      gpointer              owner);
 void     _gdk_ios_text_menu_hide    (gpointer              owner);
 /* also just after a touch closed it */

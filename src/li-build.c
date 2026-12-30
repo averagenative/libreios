@@ -159,6 +159,8 @@ li_info_plist(
 		"\t<key>LSRequiresIPhoneOS</key><true/>\n"
 		"\t<key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>\n"
 		"\t<key>UILaunchScreen</key><dict/>\n"
+		/* or an iPhone with a screen of 120 Hz shows 60 pictures */
+		"\t<key>CADisableMinimumFrameDurationOnPhone</key><true/>\n"
 		"\t<key>UISupportedInterfaceOrientations</key><array>");
 	if (g_strcmp0(config->orientation, "landscape") != 0)
 		g_string_append(text, "<string>UIInterfaceOrientationPortrait</string>"

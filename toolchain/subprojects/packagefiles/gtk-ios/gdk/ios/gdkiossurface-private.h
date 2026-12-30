@@ -39,6 +39,7 @@ struct _GdkIOSSurface
   double scale;
   gboolean popup_grab;
   gboolean awaiting_frame;       /* updates are frozen until the display link fires */
+  gboolean in_background;        /* updates are frozen until the app is seen again */
   gint64 pending_frame_counter;
 };
 
@@ -50,6 +51,8 @@ struct _GdkIOSSurfaceClass
 void _gdk_ios_surface_attach_layer (GdkIOSSurface *self);
 void _gdk_ios_surface_detach_layer (GdkIOSSurface *self);
 void _gdk_ios_surface_frame_drawn (GdkIOSSurface *self);
+void _gdk_ios_surface_set_in_background (GdkIOSSurface *self,
+                                         gboolean       in_background);
 void _gdk_ios_surface_apply_frame (GdkIOSSurface *self,
                                    int x,
                                    int y,

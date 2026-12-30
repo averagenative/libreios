@@ -378,9 +378,18 @@ _gdk_ios_display_set_suspended (GdkIOSDisplay *self,
 {
   for (GList *l = self->toplevels; l != NULL; l = l->next)
     if (monitor == NULL || _gdk_ios_root_get_monitor (l->data) == GDK_MONITOR (monitor))
-      gdk_synthesize_surface_state (GDK_SURFACE (l->data),
-                                    suspended ? 0 : GDK_TOPLEVEL_STATE_SUSPENDED,
-                                    suspended ? GDK_TOPLEVEL_STATE_SUSPENDED : 0);
+      {
+        _gdk_ios_surface_set_in_background (l->data, suspended);
+        gdk_synthesize_surface_state (GDK_SURFACE (l->data),
+                                      suspended ? 0 : GDK_TOPLEVEL_STATE_SUSPENDED,
+                                      suspended ? GDK_TOPLEVEL_STATE_SUSPENDED : 0);
+      }
+
+#ifdef GDK_RENDERING_VULKAN
+  /* nor may the last frame still be on its way to the GPU */
+  if (suspended && GDK_DISPLAY (self)->vk_device != VK_NULL_HANDLE)
+    vkDeviceWaitIdle (GDK_DISPLAY (self)->vk_device);
+#endif
 
   /* The app stops soon after this returns, so let the program know now. */
   if (suspended)
@@ -408,6 +417,9 @@ GdkDisplay *
 _gdk_ios_display_open (const char *display_name)
 {
   GdkIOSDisplay *self;
+
+  /* a frame that iOS refuses must not be the last one */
+  g_setenv ("MVK_CONFIG_RESUME_LOST_DEVICE", "1", FALSE);
   GdkIOSMonitor *monitor;
 
   if (the_display != NULL)

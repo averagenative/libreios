@@ -24,6 +24,15 @@ tap 378 85
 expect state.dialog = shown
 wait 1
 screenshot dialog
+# one touch on a button is enough while the keyboard is there, though the
+# dialog moves down when it goes
+touch Your name Your name
+expect keyboard.shown = 1
+wait 1
+screenshot dialog-keyboard
+touch Save
+expect state.saved = yes
+expect keyboard.shown = 0
 appearance dark
 wait 2
 screenshot dark

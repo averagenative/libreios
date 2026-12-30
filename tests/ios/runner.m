@@ -328,7 +328,7 @@ compare(
 - (void)run:(NSString *)verb rest:(NSString *)rest
 {
 	NSDictionary<NSString *, NSNumber *> *numbers = @{ @"tap": @2, @"double-tap": @2, @"long-press": @3,
-		@"drag": @4, @"flick": @4, @"pinch": @1, @"wait": @1, @"still": @5,
+		@"drag": @4, @"flick": @4, @"wobble": @4, @"pinch": @1, @"wait": @1, @"still": @5,
 		@"click": @2, @"right-click": @2, @"scroll": @4 };
 	NSDictionary<NSString *, NSNumber *> *turns = @{ @"portrait": @(UIDeviceOrientationPortrait),
 		@"landscape-left": @(UIDeviceOrientationLandscapeLeft),
@@ -401,6 +401,10 @@ compare(
 		/* slow, and still at the end: nothing goes on by itself */
 		[[self point:words at:0] pressForDuration:0.05 thenDragToCoordinate:[self point:words at:2]
 			withVelocity:200 thenHoldForDuration:0.3];
+	} else if ([verb isEqualToString:@"wobble"]) {
+		/* a finger that rests, but not quite still */
+		[[self point:words at:0] pressForDuration:0.05 thenDragToCoordinate:[self point:words at:2]
+			withVelocity:100 thenHoldForDuration:1];
 	} else if ([verb isEqualToString:@"lift"]) {
 		/* rests until iOS lifts what is there, and carries it */
 		[[self point:words at:0] pressForDuration:1.2 thenDragToCoordinate:[self point:words at:2]

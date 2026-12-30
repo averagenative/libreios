@@ -37,6 +37,7 @@ Coordinates are points from the upper left corner of the window.
 | `tap X Y`, `double-tap X Y`, `long-press X Y SECONDS` | |
 | `drag X Y X2 Y2` | slow, and still before the finger is lifted |
 | `flick X Y X2 Y2` | fast, lifted while moving |
+| `wobble X Y X2 Y2` | holds, while the finger drifts to X2 Y2 |
 | `pinch SCALE` | two fingers, over the whole window; below 1 is closer; the scale is rough |
 | `keys TEXT`, `delete` | taps the keys of the English on-screen keyboard |
 | `rotate portrait`, `landscape-left`, `landscape-right` | direction of the device |

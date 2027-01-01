@@ -74,6 +74,7 @@ typedef struct {
 	gchar *release_profile;
 	gchar *release_push_helper_profile;
 	gchar *privacy;		/* nullable: a PrivacyInfo.xcprivacy, instead of ours */
+	gchar *encryption;	/* nullable: "exempt", or the code of Apple for your documents */
 	gchar *build_number;	/* nullable: tells uploads of one version apart */
 } LiConfig;
 

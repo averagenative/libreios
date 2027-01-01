@@ -138,6 +138,7 @@ test_refused(void)
 		{ APP "mode: server\nsigning: {identity: me}\n", "identity and profile" },
 		{ APP "mode: server\nrelease: {identity: me}\n", "release needs identity and profile" },
 		{ "app: {name: B, id: org.x.b, version: 1.0.0, build: one}\nmode: server\n", "app.build" },
+		{ "app: {name: B, id: org.x.b, version: 1.0.0, encryption: none}\nmode: server\n", "app.encryption" },
 		{ "app: {name: A, id: 'a b.c', version: 1.0.0}\nmode: server\n", "app.id" },
 		{ "app: {name: A, id: a.b, version: '1'}\nmode: server\n", "app.version" },
 		{ APP "kind: qt\n", "web or gtk" },
@@ -171,9 +172,9 @@ static void
 test_plists(void)
 {
 	LiConfig *local = load(LOCAL, NULL);
-	LiConfig *face = load("app: {name: F, id: org.x.f, version: 1.0.0, face_id: 'Open <it>', microphone: Notes, camera: Codes}\n"
+	LiConfig *face = load("app: {name: F, id: org.x.f, version: 1.0.0, encryption: exempt, face_id: 'Open <it>', microphone: Notes, camera: Codes}\n"
 		"mode: server\n", NULL);
-	LiConfig *windows = load("app: {name: W, id: org.x.w, version: 1.0.0, windows: several, push: development}\n"
+	LiConfig *windows = load("app: {name: W, id: org.x.w, version: 1.0.0, windows: several, push: development, encryption: 1a2b3c4d-0000}\n"
 		"kind: gtk\nbuild: {system: meson, target: w}\n", NULL);
 	LiConfig *server = load(APP "mode: server\nserver: {address: 'https://x.org'}\n", NULL);
 	gchar *text = li_info_plist(local, "iphonesimulator-x86_64");
@@ -182,6 +183,7 @@ test_plists(void)
 	g_assert_nonnull(strstr(text, "NSAllowsLocalNetworking"));
 	g_assert_nonnull(strstr(text, "iPhoneSimulator"));
 	g_assert_null(strstr(text, "NSFaceIDUsageDescription"));
+	g_assert_null(strstr(text, "ITS"));
 	g_assert_null(strstr(text, "NSMicrophoneUsageDescription"));
 	g_assert_null(strstr(text, "NSCameraUsageDescription"));
 	g_free(text);
@@ -199,6 +201,8 @@ test_plists(void)
 	text = li_info_plist(face, "iphoneos-arm64");
 	g_assert_nonnull(strstr(text, "<key>NSFaceIDUsageDescription</key><string>Open &lt;it&gt;</string>"));
 	g_assert_nonnull(strstr(text, "<key>NSMicrophoneUsageDescription</key><string>Notes</string>"));
+	g_assert_nonnull(strstr(text, "<key>ITSAppUsesNonExemptEncryption</key><false/>"));
+	g_assert_null(strstr(text, "ITSEncryptionExportComplianceCode"));
 	g_assert_nonnull(strstr(text, "<key>NSCameraUsageDescription</key><string>Codes</string>"));
 	g_free(text);
 	g_assert_null(strstr(text = li_info_plist(local, "iphoneos-arm64"), "UIApplicationSceneManifest"));
@@ -206,6 +210,8 @@ test_plists(void)
 	g_assert_nonnull(strstr(text = li_info_plist(windows, "iphoneos-arm64"), "MultipleScenes</key><true/>"));
 	g_free(text);
 	g_assert_nonnull(strstr(text = li_info_plist(windows, "iphoneos-arm64"), "remote-notification"));
+	g_assert_nonnull(strstr(text, "<key>ITSAppUsesNonExemptEncryption</key><true/>"));
+	g_assert_nonnull(strstr(text, "<key>ITSEncryptionExportComplianceCode</key><string>1a2b3c4d-0000</string>"));
 	g_free(text);
 	g_assert_null(strstr(text = li_info_plist(face, "iphoneos-arm64"), "remote-notification"));
 	g_free(text);

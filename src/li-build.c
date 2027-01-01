@@ -216,6 +216,14 @@ li_info_plist(
 		plist_string(text, "NSMicrophoneUsageDescription", config->microphone);
 	if (config->face_id != NULL)
 		plist_string(text, "NSFaceIDUsageDescription", config->face_id);
+	/* without it App Store Connect asks for every upload, and holds it back */
+	if (config->encryption != NULL) {
+		gboolean exempt = strcmp(config->encryption, "exempt") == 0;
+
+		g_string_append_printf(text, "\t<key>ITSAppUsesNonExemptEncryption</key><%s/>\n", exempt ? "false" : "true");
+		if (!exempt)
+			plist_string(text, "ITSEncryptionExportComplianceCode", config->encryption);
+	}
 	/* plain http only to this device, and only when the program is in the app */
 	if (config->kind == LI_KIND_WEB && config->mode == LI_MODE_LOCAL)
 		g_string_append(text, "\t<key>NSAppTransportSecurity</key><dict>"

@@ -163,6 +163,14 @@ collects nothing. When yours does, or when `libreios release` tells you that the
 program can ask for the free space of the disk, copy the file out of the app, add
 what is true for your program, and name it in `app.privacy`.
 
+**Encryption.** App Store Connect asks about it after each upload, and testers do
+not get the build before you answer. Once you know the answer, put it in the file
+with `app.encryption`. `exempt` says that Apple wants no documents from you; that
+can depend on the countries where you offer the app, France above all. If Apple
+did check documents, write the code that it gave you. You make this statement,
+not LibreiOS: read [what Apple says](https://developer.apple.com/documentation/security/complying-with-encryption-export-regulations)
+first.
+
 **Licences.** This is no legal advice.
 
 - LibreiOS is under the AGPL, and its shell is a part of each app. The AGPL

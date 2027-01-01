@@ -50,6 +50,7 @@ static const Field fields[] = {
 	{ "release.profile", G_STRUCT_OFFSET(LiConfig, release_profile), FALSE, TRUE },
 	{ "release.push_helper_profile", G_STRUCT_OFFSET(LiConfig, release_push_helper_profile), FALSE, TRUE },
 	{ "app.privacy", G_STRUCT_OFFSET(LiConfig, privacy), FALSE, TRUE },
+	{ "app.encryption", G_STRUCT_OFFSET(LiConfig, encryption), FALSE, FALSE },
 	{ "app.build", G_STRUCT_OFFSET(LiConfig, build_number), FALSE, FALSE }
 };
 
@@ -280,6 +281,10 @@ check(
 	if ((config->push_helper != NULL && config->release_identity != NULL) !=
 	    (config->release_push_helper_profile != NULL))
 		return fail(error, "release.push_helper_profile belongs to app.push_helper and release.identity");
+	/* "yes" or "none" would reach Apple as a code that it never gave */
+	if (config->encryption != NULL && strcmp(config->encryption, "exempt") != 0 &&
+	    !g_regex_match_simple("^(?=.*[0-9])[A-Za-z0-9-]{8,}$", config->encryption, G_REGEX_DOLLAR_ENDONLY, 0))
+		return fail(error, "app.encryption is \"%s\": use \"exempt\", or the code that Apple gave you", config->encryption);
 	if (config->build_number != NULL &&
 	    !g_regex_match_simple("^[0-9]+(\\.[0-9]+){0,2}$", config->build_number, G_REGEX_DOLLAR_ENDONLY, 0))
 		return fail(error, "app.build is \"%s\": use a number", config->build_number);
@@ -410,6 +415,7 @@ li_config_free(LiConfig *config)
 	g_free(config->release_identity);
 	g_free(config->release_profile);
 	g_free(config->privacy);
+	g_free(config->encryption);
 	g_free(config->build_number);
 	g_free(config);
 }
